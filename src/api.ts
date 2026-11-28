@@ -423,26 +423,46 @@ export const api = {
       repo: repo ?? null,
     }),
 
-  wikiStatus: (platform: string, owner: string, repo: string) =>
+  wikiStatus: (
+    repoPath: string,
+    platform: string,
+    owner: string,
+    repo: string,
+  ) =>
     invoke<import("./types").WikiStatus>("wiki_status", {
+      repoPath,
       platform,
       owner,
       repo,
     }),
-  wikiListPages: (platform: string, owner: string, repo: string) =>
+  wikiListPages: (
+    repoPath: string,
+    platform: string,
+    owner: string,
+    repo: string,
+  ) =>
     invoke<import("./types").WikiPageInfo[]>("wiki_list_pages", {
+      repoPath,
       platform,
       owner,
       repo,
     }),
   wikiReadPage: (
+    repoPath: string,
     platform: string,
     owner: string,
     repo: string,
     slug: string,
   ) =>
-    invoke<string>("wiki_read_page", { platform, owner, repo, slug }),
+    invoke<string>("wiki_read_page", {
+      repoPath,
+      platform,
+      owner,
+      repo,
+      slug,
+    }),
   wikiWritePage: (
+    repoPath: string,
     platform: string,
     owner: string,
     repo: string,
@@ -450,6 +470,7 @@ export const api = {
     content: string,
   ) =>
     invoke<void>("wiki_write_page", {
+      repoPath,
       platform,
       owner,
       repo,
@@ -457,33 +478,54 @@ export const api = {
       content,
     }),
   wikiDeletePage: (
+    repoPath: string,
     platform: string,
     owner: string,
     repo: string,
     slug: string,
   ) =>
-    invoke<void>("wiki_delete_page", { platform, owner, repo, slug }),
-  wikiSync: (platform: string, owner: string, repo: string) =>
+    invoke<void>("wiki_delete_page", {
+      repoPath,
+      platform,
+      owner,
+      repo,
+      slug,
+    }),
+  wikiSync: (
+    repoPath: string,
+    platform: string,
+    owner: string,
+    repo: string,
+  ) =>
     invoke<import("./types").WikiStatus>("wiki_sync", {
+      repoPath,
       platform,
       owner,
       repo,
     }),
   wikiEnable: (platform: string, owner: string, repo: string) =>
     invoke<void>("wiki_enable", { platform, owner, repo }),
-  wikiInit: (platform: string, owner: string, repo: string) =>
+  wikiInit: (
+    repoPath: string,
+    platform: string,
+    owner: string,
+    repo: string,
+  ) =>
     invoke<import("./types").WikiStatus>("wiki_init", {
+      repoPath,
       platform,
       owner,
       repo,
     }),
   wikiCommitPush: (
+    repoPath: string,
     platform: string,
     owner: string,
     repo: string,
     message?: string,
   ) =>
     invoke<import("./types").WikiStatus>("wiki_commit_push", {
+      repoPath,
       platform,
       owner,
       repo,

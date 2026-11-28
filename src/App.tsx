@@ -4739,6 +4739,24 @@ export default function App() {
                       </span>
                       <span className="pref-switch" aria-hidden />
               </label>
+                    <label
+                      className={`pref-card${prefs.allowCopy ? " is-on" : ""}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={prefs.allowCopy}
+                        onChange={(e) =>
+                          updatePrefs({ allowCopy: e.target.checked })
+                        }
+                      />
+                      <span className="pref-card-text">
+                        <strong>允许复制</strong>
+                        <span>
+                          关闭后禁止在软件内复制 / 剪切文本（含快捷键与程序写入剪贴板）
+                        </span>
+                      </span>
+                      <span className="pref-switch" aria-hidden />
+                    </label>
                     <button
                       type="button"
                       className="pref-cache-clear"

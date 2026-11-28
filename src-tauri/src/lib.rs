@@ -2289,35 +2289,42 @@ async fn delete_gitee_release(
 
 #[tauri::command]
 async fn wiki_status(
+    repo_path: String,
     platform: String,
     owner: String,
     repo: String,
 ) -> Result<wiki::WikiStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || wiki::wiki_status(&platform, &owner, &repo))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        wiki::wiki_status(&repo_path, &platform, &owner, &repo)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 async fn wiki_list_pages(
+    repo_path: String,
     platform: String,
     owner: String,
     repo: String,
 ) -> Result<Vec<wiki::WikiPageInfo>, String> {
-    tauri::async_runtime::spawn_blocking(move || wiki::wiki_list_pages(&platform, &owner, &repo))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        wiki::wiki_list_pages(&repo_path, &platform, &owner, &repo)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 async fn wiki_read_page(
+    repo_path: String,
     platform: String,
     owner: String,
     repo: String,
     slug: String,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        wiki::wiki_read_page(&platform, &owner, &repo, &slug)
+        wiki::wiki_read_page(&repo_path, &platform, &owner, &repo, &slug)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2326,6 +2333,7 @@ async fn wiki_read_page(
 #[tauri::command]
 async fn wiki_write_page(
     app: AppHandle,
+    repo_path: String,
     platform: String,
     owner: String,
     repo: String,
@@ -2334,7 +2342,7 @@ async fn wiki_write_page(
 ) -> Result<(), String> {
     permissions::require(&app, "wiki")?;
     tauri::async_runtime::spawn_blocking(move || {
-        wiki::wiki_write_page(&platform, &owner, &repo, &slug, &content)
+        wiki::wiki_write_page(&repo_path, &platform, &owner, &repo, &slug, &content)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2343,6 +2351,7 @@ async fn wiki_write_page(
 #[tauri::command]
 async fn wiki_delete_page(
     app: AppHandle,
+    repo_path: String,
     platform: String,
     owner: String,
     repo: String,
@@ -2350,7 +2359,7 @@ async fn wiki_delete_page(
 ) -> Result<(), String> {
     permissions::require(&app, "wiki")?;
     tauri::async_runtime::spawn_blocking(move || {
-        wiki::wiki_delete_page(&platform, &owner, &repo, &slug)
+        wiki::wiki_delete_page(&repo_path, &platform, &owner, &repo, &slug)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2359,14 +2368,17 @@ async fn wiki_delete_page(
 #[tauri::command]
 async fn wiki_sync(
     app: AppHandle,
+    repo_path: String,
     platform: String,
     owner: String,
     repo: String,
 ) -> Result<wiki::WikiStatus, String> {
     permissions::require(&app, "wiki")?;
-    tauri::async_runtime::spawn_blocking(move || wiki::wiki_sync(&platform, &owner, &repo))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        wiki::wiki_sync(&repo_path, &platform, &owner, &repo)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2385,19 +2397,23 @@ async fn wiki_enable(
 #[tauri::command]
 async fn wiki_init(
     app: AppHandle,
+    repo_path: String,
     platform: String,
     owner: String,
     repo: String,
 ) -> Result<wiki::WikiStatus, String> {
     permissions::require(&app, "wiki")?;
-    tauri::async_runtime::spawn_blocking(move || wiki::wiki_init(&platform, &owner, &repo))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        wiki::wiki_init(&repo_path, &platform, &owner, &repo)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 async fn wiki_commit_push(
     app: AppHandle,
+    repo_path: String,
     platform: String,
     owner: String,
     repo: String,
@@ -2405,7 +2421,7 @@ async fn wiki_commit_push(
 ) -> Result<wiki::WikiStatus, String> {
     permissions::require(&app, "wiki")?;
     tauri::async_runtime::spawn_blocking(move || {
-        wiki::wiki_commit_push(&platform, &owner, &repo, message)
+        wiki::wiki_commit_push(&repo_path, &platform, &owner, &repo, message)
     })
     .await
     .map_err(|e| e.to_string())?

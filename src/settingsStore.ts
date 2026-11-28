@@ -25,6 +25,7 @@ import {
   type ThemeStyleId,
 } from "./themeCatalog";
 import { applyThemeFx } from "./themeFx";
+import { installCopyGuard, setCopyAllowed } from "./copyGuard";
 
 export type { FeaturePermissions, ColorScheme, ThemePaletteId, ThemeStyleId };
 export { THEME_STYLES, getThemeStyle } from "./themeCatalog";
@@ -48,6 +49,8 @@ export interface AppPrefs {
   fontSize: FontSizeId;
   rememberRecent: boolean;
   showCommitGraph: boolean;
+  /** When false, block copy/cut inside the app. */
+  allowCopy: boolean;
   /** Diff pane layout. */
   diffViewMode: "unified" | "split";
   useRepoCache: boolean;
@@ -97,6 +100,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   fontSize: "normal",
   rememberRecent: true,
   showCommitGraph: true,
+  allowCopy: true,
   diffViewMode: "unified",
   useRepoCache: true,
   wallpaperPath: "",
@@ -229,6 +233,7 @@ export function loadPrefs(): AppPrefs {
       fontSize: parsed.fontSize === "large" ? "large" : "normal",
       rememberRecent: parsed.rememberRecent !== false,
       showCommitGraph: parsed.showCommitGraph !== false,
+      allowCopy: parsed.allowCopy !== false,
       diffViewMode: parsed.diffViewMode === "split" ? "split" : "unified",
       useRepoCache: parsed.useRepoCache !== false,
       wallpaperPath:
@@ -357,6 +362,8 @@ export function applyPrefsToDocument(prefs: AppPrefs) {
   root.style.setProperty("--btn-bg", tokens.btnBg);
   root.style.setProperty("--btn-hover-border", tokens.btnHoverBorder);
   applyThemeFx(prefs.themeStyle);
+  installCopyGuard();
+  setCopyAllowed(prefs.allowCopy !== false);
 }
 
 export function resolveGithubMirrorPrefix(prefs: AppPrefs): string {

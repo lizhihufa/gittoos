@@ -119,9 +119,11 @@ let rafId = 0;
 let activeStyle: ThemeStyleId = "qingzhi";
 let trailEnabled = false;
 let reducedMotion = false;
-let mx = -100;
-let my = -100;
-let trailPts = Array.from({ length: TRAIL_LEN }, () => ({ x: -100, y: -100 }));
+let hasPointer = false;
+let trailSeeded = false;
+let mx = 0;
+let my = 0;
+let trailPts = Array.from({ length: TRAIL_LEN }, () => ({ x: 0, y: 0 }));
 
 function syncTrailPts() {
   if (trailPts.length === TRAIL_LEN) return;
@@ -129,6 +131,13 @@ function syncTrailPts() {
     trailPts[i] ?? { x: mx, y: my },
   );
   trailPts = next;
+}
+
+/** Collapse the ribbon onto the cursor so we never draw a streak from (0,0). */
+function seedTrailAtPointer() {
+  if (!hasPointer) return;
+  trailPts = Array.from({ length: TRAIL_LEN }, () => ({ x: mx, y: my }));
+  trailSeeded = true;
 }
 
 function applyCursors(styleId: ThemeStyleId) {
@@ -142,6 +151,12 @@ function applyCursors(styleId: ThemeStyleId) {
 function onPointerMove(e: PointerEvent) {
   mx = e.clientX;
   my = e.clientY;
+  if (!hasPointer) {
+    hasPointer = true;
+    seedTrailAtPointer();
+  } else if (trailEnabled && !trailSeeded) {
+    seedTrailAtPointer();
+  }
   const root = document.getElementById(FX_ID);
   if (!root || activeStyle === "qingzhi") return;
   root.style.setProperty("--fx-x", `${mx}px`);
@@ -153,12 +168,15 @@ function spawnRipple(x: number, y: number) {
   const root = document.getElementById(FX_ID);
   const host = root?.querySelector(".theme-fx-ripples");
   if (!host) return;
-  const el = document.createElement("i");
-  el.className = "ripple";
-  el.style.left = `${x}px`;
-  el.style.top = `${y}px`;
-  host.appendChild(el);
-  window.setTimeout(() => el.remove(), 900);
+  // Three staggered rings → soft water-wave click feel.
+  for (let i = 0; i < 3; i++) {
+    const el = document.createElement("i");
+    el.className = `ripple ripple--${i + 1}`;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    host.appendChild(el);
+    window.setTimeout(() => el.remove(), 980);
+  }
 }
 
 function onPointerDown(e: PointerEvent) {
@@ -186,6 +204,13 @@ function tickTrail() {
   const glowG = root?.querySelector<SVGGElement>(".trail-segments--glow");
   const coreG = root?.querySelector<SVGGElement>(".trail-segments--core");
   if (!glowG || !coreG) return;
+
+  // Wait for a real pointer sample before drawing — avoids load streak from corner.
+  if (!hasPointer || !trailSeeded) {
+    rafId = requestAnimationFrame(tickTrail);
+    return;
+  }
+
   syncTrailPts();
 
   let px = mx;
@@ -229,6 +254,9 @@ function tickTrail() {
 function startTrailLoop() {
   if (rafId || reducedMotion || !trailEnabled || activeStyle === "qingzhi") return;
   syncTrailPts();
+  // Re-seed whenever the loop (re)starts so theme switches don't streak.
+  if (hasPointer) seedTrailAtPointer();
+  else trailSeeded = false;
   rafId = requestAnimationFrame(tickTrail);
 }
 
@@ -237,6 +265,7 @@ function stopTrailLoop() {
     cancelAnimationFrame(rafId);
     rafId = 0;
   }
+  trailSeeded = false;
   const root = document.getElementById(FX_ID);
   root
     ?.querySelectorAll<SVGGElement>(".trail-segments")

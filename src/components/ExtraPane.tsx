@@ -1,10 +1,17 @@
-import { useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   layoutCommitGraph,
   parseRefBadges,
   type GraphRow,
 } from "../commitGraph";
 import type { CommitInfo, ReflogInfo, StashInfo, TagInfo } from "../types";
+import { CommitGraphCell } from "./CommitGraphCell";
 import { ConflictEditor } from "./ConflictEditor";
 import { DiffLines } from "./DiffLines";
 import { DiffView, type DiffViewMode } from "./DiffView";
@@ -20,6 +27,28 @@ import {
 } from "./OverviewPane";
 import { Terminal } from "./Terminal";
 import type { BranchInfo, RepoStatus } from "../types";
+
+type CommitMenuState = {
+  commit: CommitInfo;
+  x: number;
+  y: number;
+};
+
+const HISTORY_WIDTH_KEY = "qingzhi.historyListWidth";
+const HISTORY_WIDTH_DEFAULT = 380;
+const HISTORY_WIDTH_MIN = 240;
+const HISTORY_WIDTH_MAX = 720;
+
+function readHistoryListWidth(): number {
+  try {
+    const raw = localStorage.getItem(HISTORY_WIDTH_KEY);
+    const n = raw ? Number(raw) : HISTORY_WIDTH_DEFAULT;
+    if (!Number.isFinite(n)) return HISTORY_WIDTH_DEFAULT;
+    return Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_MIN, n));
+  } catch {
+    return HISTORY_WIDTH_DEFAULT;
+  }
+}
 
 import {
   DEFAULT_EXTRA_PANE_ENABLED,
@@ -150,7 +179,73 @@ interface Props {
 export function ExtraPane(props: Props) {
   const [commitSearch, setCommitSearch] = useState("");
   const [hoverLane, setHoverLane] = useState<number | null>(null);
+  const [commitMenu, setCommitMenu] = useState<CommitMenuState | null>(null);
+  const [historyListWidth, setHistoryListWidth] = useState(readHistoryListWidth);
+  const historyPaneRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ startX: number; startW: number } | null>(null);
   const loc = props.locale || "zh-CN";
+
+  useEffect(() => {
+    if (!commitMenu) return;
+    const close = () => setCommitMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [commitMenu]);
+
+  useEffect(() => {
+    setCommitMenu(null);
+  }, [props.pane, props.selectedHash]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_WIDTH_KEY, String(historyListWidth));
+    } catch {
+      /* ignore */
+    }
+  }, [historyListWidth]);
+
+  function onHistorySplitPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    dragRef.current = { startX: e.clientX, startW: historyListWidth };
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add("is-col-resizing");
+  }
+
+  function onHistorySplitPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!dragRef.current) return;
+    const pane = historyPaneRef.current;
+    const maxFromPane = pane
+      ? Math.max(HISTORY_WIDTH_MIN, pane.clientWidth - 220)
+      : HISTORY_WIDTH_MAX;
+    const next = dragRef.current.startW + (e.clientX - dragRef.current.startX);
+    setHistoryListWidth(
+      Math.min(
+        Math.min(HISTORY_WIDTH_MAX, maxFromPane),
+        Math.max(HISTORY_WIDTH_MIN, next),
+      ),
+    );
+  }
+
+  function onHistorySplitPointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    document.body.classList.remove("is-col-resizing");
+  }
 
   const filteredCommits = useMemo(() => {
     const q = commitSearch.trim().toLowerCase();
@@ -180,8 +275,19 @@ export function ExtraPane(props: Props) {
           lane: 0,
           through: [0],
           edges: [{ lane: 0 }],
+          segments: [
+            {
+              kind: "rail",
+              colorLane: 0,
+              fromLane: 0,
+              toLane: 0,
+              fromY: 0,
+              toY: 1,
+            },
+          ],
           width: 1,
           isTip: false,
+          isMerge: false,
         }),
       );
     }
@@ -289,7 +395,13 @@ export function ExtraPane(props: Props) {
           </>
         ))}
       {props.pane === "history" && (
-        <div className="split-pane history-pane">
+        <div
+          className="split-pane history-pane"
+          ref={historyPaneRef}
+          style={{
+            gridTemplateColumns: `${historyListWidth}px 6px minmax(0, 1fr)`,
+          }}
+        >
           <div className="history-list-pane">
             <div className="history-list-head">
               <strong>{props.showReflog ? "操作记录" : "提交记录"}</strong>
@@ -428,7 +540,7 @@ export function ExtraPane(props: Props) {
                 empty="无差异"
               />
             ) : null}
-            <ul className="record-list commit-graph-list history-commit-list">
+            <ul className="record-list commit-graph-list history-commit-list history-timeline">
               {filteredCommits.length === 0 && (
                 <li className="history-empty muted">
                   {props.commits.length === 0
@@ -438,160 +550,195 @@ export function ExtraPane(props: Props) {
               )}
               {graphRows.map((row) => {
                 const badges = parseRefBadges(row.commit.refs);
-                const colW = 14;
-                const width = Math.max(row.width, 1) * colW + 10;
                 const selected = props.selectedHash === row.commit.hash;
                 const laneHot = hoverLane !== null && row.lane === hoverLane;
-                const h = 28;
+                const c = row.commit;
                 return (
                   <li
-                    key={row.commit.hash}
-                    className={`commit-row${selected ? " is-selected" : ""}${
-                      laneHot ? " is-lane-hot" : ""
-                    }${row.isTip ? " is-tip" : ""}`}
+                    key={c.hash}
+                    className={`commit-row timeline-row${
+                      selected ? " is-selected" : ""
+                    }${laneHot ? " is-lane-hot" : ""}${
+                      row.isTip ? " is-tip" : ""
+                    }${row.isMerge ? " is-merge" : ""}`}
                     onMouseEnter={() => setHoverLane(row.lane)}
                     onMouseLeave={() => setHoverLane(null)}
                   >
                     <button
                       type="button"
-                      className={`commit-main${selected ? " active" : ""}`}
-                      onClick={() => props.onSelectCommit(row.commit.hash)}
+                      className={`commit-main timeline-main${
+                        selected ? " active" : ""
+                      }`}
+                      title="左键查看改动 · 右键更多操作"
+                      onClick={() => props.onSelectCommit(c.hash)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const pad = 8;
+                        const menuW = 168;
+                        const menuH = 220;
+                        const x = Math.min(
+                          e.clientX,
+                          window.innerWidth - menuW - pad,
+                        );
+                        const y = Math.min(
+                          e.clientY,
+                          window.innerHeight - menuH - pad,
+                        );
+                        setCommitMenu({
+                          commit: c,
+                          x: Math.max(pad, x),
+                          y: Math.max(pad, y),
+                        });
+                        props.onSelectCommit(c.hash);
+                      }}
                     >
-                      {props.showCommitGraph !== false && (
+                      {props.showCommitGraph !== false ? (
+                        <CommitGraphCell
+                          row={row}
+                          hoverLane={hoverLane}
+                          selected={selected}
+                          colW={13}
+                        />
+                      ) : (
                         <span
-                          className="graph-cell"
-                          style={{ width, height: h }}
+                          className={`timeline-dot${
+                            row.isTip ? " is-tip" : ""
+                          }${selected ? " is-selected" : ""}`}
                           aria-hidden
-                        >
-                          <svg
-                            className="graph-svg"
-                            width={width}
-                            height={h}
-                            viewBox={`0 0 ${width} ${h}`}
-                          >
-                            {row.through.map((i) => {
-                              const x = i * colW + 7;
-                              const hot =
-                                hoverLane !== null && hoverLane === i;
-                              return (
-                                <line
-                                  key={`v-${i}`}
-                                  className={`graph-rail${hot ? " is-hot" : ""}`}
-                                  x1={x}
-                                  y1={0}
-                                  x2={x}
-                                  y2={h}
-                                  stroke={laneColor(i)}
-                                  strokeWidth={hot ? 2.4 : 1.6}
-                                />
-                              );
-                            })}
-                            {row.edges
-                              .filter((e) => e.mergeTo != null)
-                              .map((e, idx) => {
-                                const x1 = e.lane * colW + 7;
-                                const x2 = (e.mergeTo as number) * colW + 7;
-                                const y = h / 2;
-                                return (
-                                  <path
-                                    key={`m-${idx}`}
-                                    className="graph-merge"
-                                    d={`M ${x1} ${y} C ${x1} ${y + 8}, ${x2} ${y + 8}, ${x2} ${h}`}
-                                    stroke={laneColor(e.mergeTo as number)}
-                                    strokeWidth={1.6}
-                                    fill="none"
-                                  />
-                                );
-                              })}
-                            <circle
-                              className={`graph-node${
-                                row.isTip ? " is-tip" : ""
-                              }${selected ? " is-selected" : ""}`}
-                              cx={row.lane * colW + 7}
-                              cy={h / 2}
-                              r={row.isTip ? 4.5 : 3.5}
-                              fill={laneColor(row.lane)}
-                            />
-                          </svg>
-                        </span>
+                        />
                       )}
-                      <span className="commit-body">
-                        <span className="commit-top">
-                          <span className="hash commit-hash">
-                            {row.commit.shortHash}
-                            {row.isTip ? (
-                              <span className="commit-tip-mark" title="分支尖端">
-                                ●
-                              </span>
-                            ) : null}
-                          </span>
-                          {badges.length > 0 && (
-                            <span className="ref-badges">
-                              {badges.map((b) => (
-                                <span key={b} className="ref-badge">
-                                  {b}
-                                </span>
-                              ))}
-                            </span>
-                          )}
+                      <span
+                        className="timeline-body timeline-body--oneline"
+                        title={`${c.subject || "(无说明)"}${
+                          badges.length ? ` · ${badges.join(", ")}` : ""
+                        } · ${c.hash}`}
+                      >
+                        <span className="subject commit-subject timeline-subject">
+                          {c.subject || "(无说明)"}
                         </span>
-                        <span className="subject commit-subject">
-                          {row.commit.subject}
-                        </span>
-                        <span className="commit-meta muted small">
-                          <span>{row.commit.author}</span>
-                          <span className="commit-meta-dot" aria-hidden>
-                            ·
+                        {c.date ? (
+                          <span className="timeline-date muted small">
+                            {c.date}
                           </span>
-                          <span>{row.commit.date}</span>
+                        ) : null}
+                        <span className="timeline-author muted">
+                          {c.author}
                         </span>
                       </span>
                     </button>
-                    <span className="row-actions history-actions">
-                      <button
-                        type="button"
-                        className="pane-btn pane-btn--soft pane-btn--sm"
-                        disabled={props.busy}
-                        title="把该提交应用到当前分支"
-                        onClick={() => props.onCherryPick(row.commit.hash)}
-                      >
-                        拣选
-                      </button>
-                      <button
-                        type="button"
-                        className="pane-btn pane-btn--soft pane-btn--sm"
-                        disabled={props.busy}
-                        title="生成还原该提交的新提交"
-                        onClick={() => props.onRevert(row.commit.hash)}
-                      >
-                        还原
-                      </button>
-                      <button
-                        type="button"
-                        className="pane-btn pane-btn--soft pane-btn--sm"
-                        disabled={props.busy}
-                        title="检出到此提交（可新建分支）"
-                        onClick={() => props.onCheckoutCommit(row.commit)}
-                      >
-                        检出
-                      </button>
-                      <button
-                        type="button"
-                        className="pane-btn pane-btn--danger pane-btn--sm"
-                        disabled={props.busy}
-                        title="把当前分支重置到此提交"
-                        onClick={() => props.onResetCommit(row.commit)}
-                      >
-                        重置
-                      </button>
-                    </span>
                   </li>
                 );
               })}
             </ul>
+            {commitMenu ? (
+              <div
+                className="commit-ctx-menu"
+                style={{ left: commitMenu.x, top: commitMenu.y }}
+                role="menu"
+                onClick={(e) => e.stopPropagation()}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+                <div className="commit-ctx-head muted small">
+                  {commitMenu.commit.shortHash} ·{" "}
+                  {(commitMenu.commit.subject || "").slice(0, 28)}
+                  {(commitMenu.commit.subject || "").length > 28 ? "…" : ""}
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={props.busy}
+                  onClick={() => {
+                    props.onSelectCommit(commitMenu.commit.hash);
+                    setCommitMenu(null);
+                  }}
+                >
+                  查看改动
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const hash = commitMenu.commit.hash;
+                    setCommitMenu(null);
+                    void navigator.clipboard
+                      .writeText(hash)
+                      .then(() => {
+                        props.onNotice(`已复制哈希 ${hash.slice(0, 7)}`);
+                      })
+                      .catch((err) => {
+                        props.onError(
+                          err instanceof Error
+                            ? err.message
+                            : "复制哈希失败",
+                        );
+                      });
+                  }}
+                >
+                  复制哈希值
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={props.busy}
+                  onClick={() => {
+                    props.onCherryPick(commitMenu.commit.hash);
+                    setCommitMenu(null);
+                  }}
+                >
+                  拣选到当前分支
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={props.busy}
+                  onClick={() => {
+                    props.onRevert(commitMenu.commit.hash);
+                    setCommitMenu(null);
+                  }}
+                >
+                  还原此提交
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={props.busy}
+                  onClick={() => {
+                    props.onCheckoutCommit(commitMenu.commit);
+                    setCommitMenu(null);
+                  }}
+                >
+                  检出到此提交…
+                </button>
+                <div className="commit-ctx-sep" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="is-danger"
+                  disabled={props.busy}
+                  onClick={() => {
+                    props.onResetCommit(commitMenu.commit);
+                    setCommitMenu(null);
+                  }}
+                >
+                  重置到此提交…
+                </button>
+              </div>
+            ) : null}
               </>
             )}
           </div>
+          <div
+            className="history-splitter"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整提交列表与改动内容宽度"
+            title="拖动调整宽度"
+            onPointerDown={onHistorySplitPointerDown}
+            onPointerMove={onHistorySplitPointerMove}
+            onPointerUp={onHistorySplitPointerUp}
+            onPointerCancel={onHistorySplitPointerUp}
+          />
           <div className="history-detail-pane">
             {props.patchLoading ? (
               <div className="history-detail-empty muted">加载中…</div>
@@ -612,7 +759,9 @@ export function ExtraPane(props: Props) {
             ) : (
               <div className="history-detail-empty">
                 <strong>选择一条提交</strong>
-                <p className="muted small">在左侧点选后，这里会显示改动详情</p>
+                <p className="muted small">
+                  左键查看改动文件；右键可拣选、还原、检出、重置
+                </p>
               </div>
             )}
           </div>
@@ -822,6 +971,7 @@ export function ExtraPane(props: Props) {
       )}
       {props.pane === "wiki" && (
         <WikiManager
+          repoPath={props.overviewRepoPath ?? null}
           platform={props.releasePlatform}
           onPlatform={props.onReleasePlatform}
           owner={props.releaseOwner}
@@ -846,7 +996,3 @@ export function ExtraPane(props: Props) {
   );
 }
 
-function laneColor(index: number): string {
-  const colors = ["#0f6b4c", "#355c7d", "#9b2c2c", "#8a5a00", "#5b4b8a", "#2a6f7f"];
-  return colors[index % colors.length];
-}

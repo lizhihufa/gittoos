@@ -113,21 +113,77 @@ fn http_agent(timeout_secs: u64) -> ureq::Agent {
     builder.build()
 }
 
-fn cache_root() -> Result<PathBuf, String> {
-    let local = std::env::var("LOCALAPPDATA").map_err(|_| "找不到 LOCALAPPDATA".to_string())?;
-    let dir = PathBuf::from(local).join("qingzhi").join("wikis");
-    fs::create_dir_all(&dir).map_err(|e| format!("创建 Wiki 缓存目录失败：{e}"))?;
-    Ok(dir)
+/// Local wiki checkout lives inside the opened project as `.wiki/` (ignored by the host repo).
+pub const WIKI_DIR_NAME: &str = ".wiki";
+const WIKI_GITIGNORE_ENTRY: &str = ".wiki/";
+const LEGACY_WIKI_DIR_NAME: &str = "wiki";
+
+fn require_repo_path(repo_path: &str) -> Result<PathBuf, String> {
+    let raw = repo_path.trim();
+    if raw.is_empty() {
+        return Err("请先打开本地仓库：Wiki 保存在项目内的 .wiki/ 目录".to_string());
+    }
+    let path = PathBuf::from(raw);
+    if !path.is_dir() {
+        return Err(format!("本地仓库路径无效：{raw}"));
+    }
+    Ok(path)
 }
 
-fn wiki_dir(platform: WikiPlatform, owner: &str, repo: &str) -> Result<PathBuf, String> {
-    let owner = sanitize_segment(owner)?;
-    let repo = sanitize_segment(repo)?;
-    let dir = cache_root()?
-        .join(platform.as_str())
-        .join(&owner)
-        .join(&repo);
-    Ok(dir)
+fn wiki_dir(repo_path: &str) -> Result<PathBuf, String> {
+    let project = require_repo_path(repo_path)?;
+    migrate_legacy_wiki_dir(&project)?;
+    Ok(project.join(WIKI_DIR_NAME))
+}
+
+/// One-time rename from previous `wiki/` layout to `.wiki/`.
+fn migrate_legacy_wiki_dir(project: &Path) -> Result<(), String> {
+    let next = project.join(WIKI_DIR_NAME);
+    let legacy = project.join(LEGACY_WIKI_DIR_NAME);
+    if next.exists() || !legacy.is_dir() {
+        return Ok(());
+    }
+    // Only migrate a nested wiki git checkout, not a random project folder named wiki.
+    if !legacy.join(".git").exists() {
+        return Ok(());
+    }
+    fs::rename(&legacy, &next).map_err(|e| format!("迁移 wiki/ → .wiki/ 失败：{e}"))?;
+    emit_terminal("info", "已将本地 Wiki 目录从 wiki/ 迁移到 .wiki/");
+    Ok(())
+}
+
+/// Ensure the host repo ignores the nested wiki checkout.
+fn ensure_wiki_ignored(repo_path: &Path) -> Result<(), String> {
+    let ignore_path = repo_path.join(".gitignore");
+    let existing = if ignore_path.is_file() {
+        fs::read_to_string(&ignore_path).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let already = existing.lines().any(|line| {
+        let t = line.trim();
+        t == WIKI_GITIGNORE_ENTRY
+            || t == WIKI_DIR_NAME
+            || t == "/.wiki/"
+            || t == "/.wiki"
+            || t == ".wiki/**"
+    });
+    if already {
+        return Ok(());
+    }
+    let mut out = existing;
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str("# Qingzhi: nested GitHub/Gitee wiki checkout\n");
+    out.push_str(WIKI_GITIGNORE_ENTRY);
+    out.push('\n');
+    fs::write(&ignore_path, out).map_err(|e| format!("写入 .gitignore 失败：{e}"))?;
+    emit_terminal("info", "已将 .wiki/ 写入 .gitignore（主仓库忽略 Wiki 目录）");
+    Ok(())
 }
 
 fn sanitize_segment(raw: &str) -> Result<String, String> {
@@ -266,13 +322,18 @@ fn dirty(git: &GitBinary, dir: &Path) -> bool {
 }
 
 pub fn wiki_status(
+    repo_path: &str,
     platform: &str,
     owner: &str,
     repo: &str,
 ) -> Result<WikiStatus, String> {
     let platform = WikiPlatform::from_str(platform)?;
     let (owner, repo) = require_owner_repo(owner, repo)?;
-    let dir = wiki_dir(platform, &owner, &repo)?;
+    let project = require_repo_path(repo_path)?;
+    let dir = wiki_dir(repo_path)?;
+    if is_cloned(&dir) {
+        let _ = ensure_wiki_ignored(&project);
+    }
     let git = git()?;
     let pages = if is_cloned(&dir) {
         list_md_pages(&dir)?
@@ -293,13 +354,14 @@ pub fn wiki_status(
 }
 
 pub fn wiki_list_pages(
+    repo_path: &str,
     platform: &str,
     owner: &str,
     repo: &str,
 ) -> Result<Vec<WikiPageInfo>, String> {
-    let platform = WikiPlatform::from_str(platform)?;
-    let (owner, repo) = require_owner_repo(owner, repo)?;
-    let dir = wiki_dir(platform, &owner, &repo)?;
+    let _platform = WikiPlatform::from_str(platform)?;
+    let (_owner, _repo) = require_owner_repo(owner, repo)?;
+    let dir = wiki_dir(repo_path)?;
     if !is_cloned(&dir) {
         return Err("尚未同步 Wiki，请先点「同步」或「开启并初始化」".to_string());
     }
@@ -307,14 +369,15 @@ pub fn wiki_list_pages(
 }
 
 pub fn wiki_read_page(
+    repo_path: &str,
     platform: &str,
     owner: &str,
     repo: &str,
     slug: &str,
 ) -> Result<String, String> {
-    let platform = WikiPlatform::from_str(platform)?;
-    let (owner, repo) = require_owner_repo(owner, repo)?;
-    let dir = wiki_dir(platform, &owner, &repo)?;
+    let _platform = WikiPlatform::from_str(platform)?;
+    let (_owner, _repo) = require_owner_repo(owner, repo)?;
+    let dir = wiki_dir(repo_path)?;
     let file = page_file(&dir, slug);
     if !file.exists() {
         return Err(format!("页面不存在：{slug}"));
@@ -323,15 +386,16 @@ pub fn wiki_read_page(
 }
 
 pub fn wiki_write_page(
+    repo_path: &str,
     platform: &str,
     owner: &str,
     repo: &str,
     slug: &str,
     content: &str,
 ) -> Result<(), String> {
-    let platform = WikiPlatform::from_str(platform)?;
-    let (owner, repo) = require_owner_repo(owner, repo)?;
-    let dir = wiki_dir(platform, &owner, &repo)?;
+    let _platform = WikiPlatform::from_str(platform)?;
+    let (_owner, _repo) = require_owner_repo(owner, repo)?;
+    let dir = wiki_dir(repo_path)?;
     if !is_cloned(&dir) {
         return Err("尚未同步 Wiki，请先点「同步」或「开启并初始化」".to_string());
     }
@@ -343,14 +407,15 @@ pub fn wiki_write_page(
 }
 
 pub fn wiki_delete_page(
+    repo_path: &str,
     platform: &str,
     owner: &str,
     repo: &str,
     slug: &str,
 ) -> Result<(), String> {
-    let platform = WikiPlatform::from_str(platform)?;
-    let (owner, repo) = require_owner_repo(owner, repo)?;
-    let dir = wiki_dir(platform, &owner, &repo)?;
+    let _platform = WikiPlatform::from_str(platform)?;
+    let (_owner, _repo) = require_owner_repo(owner, repo)?;
+    let dir = wiki_dir(repo_path)?;
     let file = page_file(&dir, slug);
     if file.exists() {
         fs::remove_file(&file).map_err(|e| format!("删除页面失败：{e}"))?;
@@ -571,18 +636,32 @@ fn clone_or_pull(
     }
 }
 
-pub fn wiki_sync(platform: &str, owner: &str, repo: &str) -> Result<WikiStatus, String> {
+pub fn wiki_sync(
+    repo_path: &str,
+    platform: &str,
+    owner: &str,
+    repo: &str,
+) -> Result<WikiStatus, String> {
     let platform = WikiPlatform::from_str(platform)?;
     let (owner, repo) = require_owner_repo(owner, repo)?;
-    let dir = wiki_dir(platform, &owner, &repo)?;
+    let project = require_repo_path(repo_path)?;
+    ensure_wiki_ignored(&project)?;
+    let dir = wiki_dir(repo_path)?;
     let git = git()?;
     let token = optional_token(platform);
     let url = wiki_git_url(platform, &owner, &repo, token.as_deref());
     emit_progress(5, "准备同步 Wiki…");
-    emit_terminal("info", &format!("Wiki sync → {}", public_wiki_git_url(platform, &owner, &repo)));
+    emit_terminal(
+        "info",
+        &format!(
+            "Wiki sync → {} → {}",
+            public_wiki_git_url(platform, &owner, &repo),
+            dir.display()
+        ),
+    );
     clone_or_pull(&git, &dir, &url)?;
     emit_progress(100, "同步完成");
-    wiki_status(platform.as_str(), &owner, &repo)
+    wiki_status(repo_path, platform.as_str(), &owner, &repo)
 }
 
 fn commit_all(git: &GitBinary, dir: &Path, message: &str) -> Result<(), String> {
@@ -617,6 +696,7 @@ fn push_wiki(git: &GitBinary, dir: &Path, url: &str) -> Result<(), String> {
 }
 
 pub fn wiki_commit_push(
+    repo_path: &str,
     platform: &str,
     owner: &str,
     repo: &str,
@@ -624,7 +704,7 @@ pub fn wiki_commit_push(
 ) -> Result<WikiStatus, String> {
     let platform = WikiPlatform::from_str(platform)?;
     let (owner, repo) = require_owner_repo(owner, repo)?;
-    let dir = wiki_dir(platform, &owner, &repo)?;
+    let dir = wiki_dir(repo_path)?;
     if !is_cloned(&dir) {
         return Err("尚未同步 Wiki".to_string());
     }
@@ -641,20 +721,23 @@ pub fn wiki_commit_push(
     let url = wiki_git_url(platform, &owner, &repo, Some(&token));
     push_wiki(&git, &dir, &url)?;
     emit_progress(100, "推送完成");
-    wiki_status(platform.as_str(), &owner, &repo)
+    wiki_status(repo_path, platform.as_str(), &owner, &repo)
 }
 
 /// 开启 Wiki，并确保存在 Home.md（必要时创建并推送）。
 pub fn wiki_init(
+    repo_path: &str,
     platform: &str,
     owner: &str,
     repo: &str,
 ) -> Result<WikiStatus, String> {
     let platform = WikiPlatform::from_str(platform)?;
     let (owner, repo) = require_owner_repo(owner, repo)?;
+    let project = require_repo_path(repo_path)?;
+    ensure_wiki_ignored(&project)?;
     let token = require_token(platform)?;
     let git = git()?;
-    let dir = wiki_dir(platform, &owner, &repo)?;
+    let dir = wiki_dir(repo_path)?;
 
     // 1) 打开开关
     let _ = wiki_enable(platform.as_str(), &owner, &repo);
@@ -696,7 +779,7 @@ pub fn wiki_init(
         )
     })?;
     emit_progress(100, "Wiki 已就绪");
-    wiki_status(platform.as_str(), &owner, &repo)
+    wiki_status(repo_path, platform.as_str(), &owner, &repo)
 }
 
 pub fn wiki_web_url(platform: &str, owner: &str, repo: &str) -> Result<String, String> {

@@ -11,6 +11,7 @@ import { renderWikiMarkdown } from "../wikiMarkdown";
 type WikiViewMode = "edit" | "preview" | "split" | "graph";
 
 type Props = {
+  repoPath: string | null;
   platform: WikiPlatform;
   onPlatform: (p: WikiPlatform) => void;
   owner: string;
@@ -50,7 +51,9 @@ export function WikiManager(props: Props) {
   const owner = isGitee ? props.giteeOwner : props.owner;
   const repo = isGitee ? props.giteeRepo : props.repo;
   const loggedIn = isGitee ? props.giteeLoggedIn : props.githubLoggedIn;
-  const hasTarget = Boolean(owner && repo);
+  const repoPath = props.repoPath?.trim() || "";
+  const hasLocal = Boolean(repoPath);
+  const hasTarget = Boolean(hasLocal && owner && repo);
   const featureAllowed = props.featureAllowed !== false;
 
   function requireFeature(): boolean {
@@ -86,10 +89,15 @@ export function WikiManager(props: Props) {
     }
     setLoading(true);
     try {
-      const st = await api.wikiStatus(props.platform, owner, repo);
+      const st = await api.wikiStatus(repoPath, props.platform, owner, repo);
       setStatus(st);
       if (st.cloned) {
-        const list = await api.wikiListPages(props.platform, owner, repo);
+        const list = await api.wikiListPages(
+          repoPath,
+          props.platform,
+          owner,
+          repo,
+        );
         setPages(list);
         setSlug((cur) => {
           const prefer =
@@ -102,7 +110,7 @@ export function WikiManager(props: Props) {
             return cur;
           }
           void api
-            .wikiReadPage(props.platform, owner, repo, prefer.slug)
+            .wikiReadPage(repoPath, props.platform, owner, repo, prefer.slug)
             .then((text) => {
               setContent(text);
               setDraftDirty(false);
@@ -120,7 +128,7 @@ export function WikiManager(props: Props) {
     } finally {
       setLoading(false);
     }
-  }, [hasTarget, owner, props.platform, props.onError, repo]);
+  }, [hasTarget, owner, props.platform, props.onError, repo, repoPath]);
 
   useEffect(() => {
     void refresh();
@@ -138,7 +146,13 @@ export function WikiManager(props: Props) {
     }
     setLoading(true);
     try {
-      const text = await api.wikiReadPage(props.platform, owner, repo, next);
+      const text = await api.wikiReadPage(
+        repoPath,
+        props.platform,
+        owner,
+        repo,
+        next,
+      );
       setSlug(next);
       setContent(text);
       setDraftDirty(false);
@@ -173,6 +187,7 @@ export function WikiManager(props: Props) {
         targets.map(async (p) => {
           try {
             const text = await api.wikiReadPage(
+              repoPath,
               props.platform,
               owner,
               repo,
@@ -218,11 +233,11 @@ export function WikiManager(props: Props) {
         ? i18n(loc, "wiki.footerStub")
         : i18n(loc, "wiki.sidebarStub");
     void runBusy(i18n(loc, "wiki.creating"), async () => {
-      await api.wikiWritePage(props.platform, owner, repo, kind, body);
+      await api.wikiWritePage(repoPath, props.platform, owner, repo, kind, body);
       setSlug(kind);
       setContent(body);
       setDraftDirty(true);
-      const list = await api.wikiListPages(props.platform, owner, repo);
+      const list = await api.wikiListPages(repoPath, props.platform, owner, repo);
       setPages(list);
       props.onNotice(i18n(loc, "wiki.createdLocal"));
     });
@@ -269,7 +284,7 @@ export function WikiManager(props: Props) {
                 return;
               }
               void runBusy(i18n(loc, "wiki.syncing"), async () => {
-                await api.wikiSync(props.platform, owner, repo);
+                await api.wikiSync(repoPath, props.platform, owner, repo);
                 props.onNotice(i18n(loc, "wiki.synced"));
                 await refresh();
               });
@@ -288,7 +303,7 @@ export function WikiManager(props: Props) {
                 return;
               }
               void runBusy(i18n(loc, "wiki.initing"), async () => {
-                await api.wikiInit(props.platform, owner, repo);
+                await api.wikiInit(repoPath, props.platform, owner, repo);
                 props.onNotice(i18n(loc, "wiki.inited"));
                 await refresh();
               });
@@ -320,16 +335,18 @@ export function WikiManager(props: Props) {
 
       <div className="release-toolbar-meta">
         <span className="muted small">
-          {!hasTarget
-            ? i18n(
-                loc,
-                isGitee ? "wiki.noGiteeRepo" : "wiki.noGithubRepo",
-              )
-            : `${owner}/${repo}${
-                status?.cloned
-                  ? ` · ${status.pageCount} 页${status.dirty ? " · 有未推送" : ""}`
-                  : ` · ${i18n(loc, "wiki.notSynced")}`
-              }${!loggedIn ? ` · ${i18n(loc, "wiki.needLoginHint")}` : ""}`}
+          {!hasLocal
+            ? i18n(loc, "wiki.needLocalRepo")
+            : !owner || !repo
+              ? i18n(
+                  loc,
+                  isGitee ? "wiki.noGiteeRepo" : "wiki.noGithubRepo",
+                )
+              : `${owner}/${repo} · .wiki/${
+                  status?.cloned
+                    ? ` · ${status.pageCount} 页${status.dirty ? " · 有未推送" : ""}`
+                    : ` · ${i18n(loc, "wiki.notSynced")}`
+                }${!loggedIn ? ` · ${i18n(loc, "wiki.needLoginHint")}` : ""}`}
         </span>
         {!hasTarget && props.onConfigureRepo ? (
           <button
@@ -354,7 +371,9 @@ export function WikiManager(props: Props) {
         </div>
       )}
 
-      {!hasTarget ? (
+      {!hasLocal ? (
+        <p className="muted pad">{i18n(loc, "wiki.needLocalRepo")}</p>
+      ) : !owner || !repo ? (
         <p className="muted pad">{i18n(loc, "wiki.needRepo")}</p>
       ) : !status?.cloned ? (
         <div className="wiki-empty pad">
@@ -453,6 +472,7 @@ export function WikiManager(props: Props) {
                   void runBusy(i18n(loc, "wiki.creating"), async () => {
                     const body = `# ${name}\n\n`;
                     await api.wikiWritePage(
+                      repoPath,
                       props.platform,
                       owner,
                       repo,
@@ -464,6 +484,7 @@ export function WikiManager(props: Props) {
                     setContent(body);
                     setDraftDirty(true);
                     const list = await api.wikiListPages(
+                      repoPath,
                       props.platform,
                       owner,
                       repo,
@@ -529,6 +550,7 @@ export function WikiManager(props: Props) {
                     }
                     void runBusy(i18n(loc, "wiki.saving"), async () => {
                       await api.wikiWritePage(
+                        repoPath,
                         props.platform,
                         owner,
                         repo,
@@ -536,6 +558,7 @@ export function WikiManager(props: Props) {
                         content,
                       );
                       await api.wikiCommitPush(
+                        repoPath,
                         props.platform,
                         owner,
                         repo,
@@ -572,12 +595,14 @@ export function WikiManager(props: Props) {
                         }
                         void runBusy(i18n(loc, "wiki.deleting"), async () => {
                           await api.wikiDeletePage(
+                            repoPath,
                             props.platform,
                             owner,
                             repo,
                             slug,
                           );
                           await api.wikiCommitPush(
+                            repoPath,
                             props.platform,
                             owner,
                             repo,
@@ -720,7 +745,7 @@ export function WikiManager(props: Props) {
                         <div className="wiki-preview-chrome is-footer">
                           {i18n(loc, "wiki.previewFooterNote")}
                         </div>
-                      ) : slug.toLowerCase() !== "_sidebar" ? (
+                      ) : slug.toLowerCase() !== "_sidebar" && !hasFooter ? (
                         <div className="wiki-preview-chrome is-footer muted">
                           {i18n(loc, "wiki.previewFooterHint")}
                         </div>
