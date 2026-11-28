@@ -1,7 +1,7 @@
 //! GitHub / Gitee 仓库 Wiki：以 `{owner}/{repo}.wiki.git` 为数据源。
 use crate::git::{
-    emit_terminal, ensure_git, local_proxy, provider_access_token, run_git, run_git_timeout,
-    set_app_handle, with_git_quiet, GitBinary, GitError, Provider,
+    emit_terminal, ensure_git, local_proxy, provider_access_token, provider_login_name, run_git,
+    run_git_with_env, set_app_handle, with_git_quiet, GitBinary, GitError, Provider,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -221,18 +221,46 @@ fn require_token(platform: WikiPlatform) -> Result<String, String> {
     })
 }
 
+/// Prefer the real login so Windows GCM matches the already-signed-in account
+/// instead of popping “Select an account” for a synthetic `x-access-token` user.
+fn wiki_auth_user(platform: WikiPlatform) -> String {
+    if let Ok(Some(login)) = provider_login_name(platform.provider()) {
+        let t = login.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    match platform {
+        WikiPlatform::Github => "x-access-token".to_string(),
+        WikiPlatform::Gitee => "oauth2".to_string(),
+    }
+}
+
 fn wiki_git_url(platform: WikiPlatform, owner: &str, repo: &str, token: Option<&str>) -> String {
     let host = platform.host();
     let path = format!("{owner}/{repo}.wiki.git");
-    match (platform, token) {
-        (WikiPlatform::Github, Some(t)) => {
-            format!("https://x-access-token:{t}@{host}/{path}")
+    match token {
+        Some(t) => {
+            let user = wiki_auth_user(platform);
+            format!("https://{user}:{t}@{host}/{path}")
         }
-        (WikiPlatform::Gitee, Some(t)) => {
-            format!("https://oauth2:{t}@{host}/{path}")
-        }
-        (_, None) => format!("https://{host}/{path}"),
+        None => format!("https://{host}/{path}"),
     }
+}
+
+/// Keep Git Credential Manager from stealing focus when the URL already has a token.
+const WIKI_REMOTE_ENV: &[(&str, &str)] = &[
+    ("GCM_INTERACTIVE", "never"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+];
+
+fn wiki_remote_git(
+    git: &GitBinary,
+    dir: &Path,
+    args: &[&str],
+    timeout_secs: u64,
+) -> Result<(), GitError> {
+    run_git_with_env(git, dir, args, WIKI_REMOTE_ENV, timeout_secs).map(|_| ())
 }
 
 fn public_wiki_git_url(platform: WikiPlatform, owner: &str, repo: &str) -> String {
@@ -541,7 +569,7 @@ fn fresh_clone(git: &GitBinary, dir: &Path, url: &str) -> Result<(), String> {
         .and_then(|s| s.to_str())
         .ok_or_else(|| "无效的 Wiki 目录名".to_string())?;
     let parent = dir.parent().ok_or_else(|| "无效的 Wiki 路径".to_string())?;
-    run_git_timeout(
+    wiki_remote_git(
         git,
         parent,
         &["clone", "--progress", url, folder],
@@ -562,12 +590,12 @@ fn pull_existing(git: &GitBinary, dir: &Path, url: &str) -> Result<(), String> {
         run_git(git, dir, &["remote", "add", "origin", url]).map_err(map_git)?;
     }
 
-    run_git_timeout(git, dir, &["fetch", "origin", "--progress"], 180)
+    wiki_remote_git(git, dir, &["fetch", "origin", "--progress"], 180)
         .map_err(map_wiki_remote_err)?;
 
     let branch = remote_default_branch(git, dir);
     // Explicit remote branch — works even without upstream tracking
-    let pull = run_git_timeout(
+    let pull = wiki_remote_git(
         git,
         dir,
         &[
@@ -690,8 +718,13 @@ fn commit_all(git: &GitBinary, dir: &Path, message: &str) -> Result<(), String> 
 
 fn push_wiki(git: &GitBinary, dir: &Path, url: &str) -> Result<(), String> {
     let _ = run_git(git, dir, &["remote", "set-url", "origin", url]);
-    run_git_timeout(git, dir, &["push", "-u", "origin", "HEAD", "--progress"], 180)
-        .map_err(map_git)?;
+    wiki_remote_git(
+        git,
+        dir,
+        &["push", "-u", "origin", "HEAD", "--progress"],
+        180,
+    )
+    .map_err(map_git)?;
     Ok(())
 }
 

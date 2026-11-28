@@ -13,18 +13,18 @@ pub use auth::{
     auth_accounts, auth_browser_begin, auth_browser_finish, auth_device_poll, auth_device_start,
     auth_ensure_credentials, auth_login_token, auth_logout, auth_manager_login, auth_save_config,
     auth_ssh_generate, auth_ssh_status, auth_ssh_test, auth_switch_account,
-    create_or_get_hosting_repo, github_access_token, provider_access_token, AuthAccounts,
+    create_or_get_hosting_repo, github_access_token, provider_access_token, provider_login_name,
+    AuthAccounts,
     GithubDevicePollResult, GithubDeviceStart, HostingRepo, OauthBegin, Provider, ProviderStatus,
     SshStatus, SshTestResult,
 };
 pub use runner::{
-    emit_terminal, ensure_git, git_info, local_proxy, run_git, run_git_timeout, run_shell,
-    set_app_handle, with_git_quiet, GitBinary,
+    emit_terminal, ensure_git, git_info, local_proxy, run_git, run_git_timeout, run_git_with_env,
+    run_shell, set_app_handle, with_git_quiet, GitBinary,
 };
 pub use status::{repo_status, repo_status_light_nonblocking};
 pub use types::*;
 
-use runner::run_git_with_env;
 use std::path::Path;
 
 pub fn is_repository(git: &GitBinary, repo: &Path) -> Result<bool, GitError> {
