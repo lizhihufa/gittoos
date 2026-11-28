@@ -1,3 +1,6 @@
+import type { ThemeStyleId } from "../themeCatalog";
+import { ThemeBrandIcon } from "../themeIcons";
+
 interface Props {
   folderName: string;
   progress: number;
@@ -5,6 +8,7 @@ interface Props {
   fromCache?: boolean;
   wallpaperUrl?: string | null;
   wallpaperKind?: "image" | "video" | "none";
+  themeStyle?: ThemeStyleId;
 }
 
 export function LoadingScreen({
@@ -14,6 +18,7 @@ export function LoadingScreen({
   fromCache = false,
   wallpaperUrl,
   wallpaperKind = "none",
+  themeStyle = "qingzhi",
 }: Props) {
   const pct = Math.max(0, Math.min(100, progress));
 
@@ -38,7 +43,11 @@ export function LoadingScreen({
       </div>
 
       <div className="boot-center">
-        <img className="boot-mark" src="/app-icon.png" alt="" width={72} height={72} />
+        <ThemeBrandIcon
+          styleId={themeStyle}
+          size={72}
+          className="boot-mark"
+        />
         <p className="boot-brand">青枝</p>
         <h2 className="boot-title">{folderName}</h2>
         <p className="boot-label">

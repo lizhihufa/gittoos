@@ -17,6 +17,12 @@ import { ChangeList } from "./components/ChangeList";
 import { SidebarSection } from "./components/SidebarSection";
 import { ExtraPane, type Pane } from "./components/ExtraPane";
 import type { OverviewPlatform } from "./components/OverviewPane";
+import { ExtraPanePrefsCard } from "./components/ExtraPanePrefsCard";
+import {
+  normalizeDefaultExtraPane,
+  partitionExtraPaneOrder,
+  resolveFallbackPane,
+} from "./extraPanePrefs";
 import {
   IdentityRemotePane,
   type IdentityRemoteDraft,
@@ -29,6 +35,7 @@ import {
 } from "./components/RebaseInteractiveModal";
 import { Terminal } from "./components/Terminal";
 import { WindowChrome } from "./components/WindowChrome";
+import { ThemeBrandIcon } from "./themeIcons";
 import {
   clearRecent,
   loadRecent,
@@ -84,7 +91,8 @@ import {
   saveCloneUrl,
   saveOpenRepos,
   savePrefs,
-  THEME_OPTIONS,
+  getThemeStyle,
+  THEME_STYLES,
   type AppPrefs,
 } from "./settingsStore";
 
@@ -93,6 +101,7 @@ type SettingsPage =
   | "identity"
   | "appearance"
   | "behavior"
+  | "layout"
   | "permissions"
   | "platformPerms"
   | "language"
@@ -251,7 +260,9 @@ export default function App() {
   const [diff, setDiff] = useState("");
   const [diffLoading, setDiffLoading] = useState(false);
   const [newBranch, setNewBranch] = useState("");
-  const [pane, setPane] = useState<Pane>("terminal");
+  const [pane, setPane] = useState<Pane>(
+    () => loadPrefs().defaultExtraPane,
+  );
   const [commits, setCommits] = useState<CommitInfo[]>([]);
   const [selectedHash, setSelectedHash] = useState<string | null>(null);
   const [commitPatch, setCommitPatch] = useState("");
@@ -906,6 +917,13 @@ export default function App() {
         setSelected(null);
         setDiff("");
         setMessage("");
+        setPane(
+          resolveFallbackPane(
+            prefs.extraPaneEnabled,
+            prefs.extraPaneOrder,
+            prefs.defaultExtraPane,
+          ),
+        );
         setOpenRepos((prev) => {
           const next = prev.includes(path) ? prev : [...prev, path].slice(-12);
           saveOpenRepos(next);
@@ -1136,7 +1154,34 @@ export default function App() {
         permissions: patch.permissions
           ? { ...prev.permissions, ...patch.permissions }
           : prev.permissions,
+        extraPaneEnabled: patch.extraPaneEnabled
+          ? {
+              ...prev.extraPaneEnabled,
+              ...patch.extraPaneEnabled,
+              terminal: true,
+            }
+          : prev.extraPaneEnabled,
+        extraPaneOrder: patch.extraPaneOrder
+          ? patch.extraPaneOrder
+          : prev.extraPaneOrder,
       };
+      if (patch.extraPaneEnabled || patch.extraPaneOrder) {
+        next.extraPaneOrder = partitionExtraPaneOrder(
+          next.extraPaneOrder,
+          next.extraPaneEnabled,
+        );
+        next.defaultExtraPane = normalizeDefaultExtraPane(
+          null,
+          next.extraPaneEnabled,
+          next.extraPaneOrder,
+        );
+      } else if (patch.defaultExtraPane) {
+        next.defaultExtraPane = normalizeDefaultExtraPane(
+          null,
+          next.extraPaneEnabled,
+          next.extraPaneOrder,
+        );
+      }
       savePrefs(next);
       applyPrefsToDocument(next);
       if (patch.permissions) {
@@ -1147,6 +1192,23 @@ export default function App() {
       return next;
     });
   }, []);
+
+  // If settings turn off the current tab, fall back (do not run on programmatic setPane).
+  useEffect(() => {
+    setPane((cur) =>
+      prefs.extraPaneEnabled[cur]
+        ? cur
+        : resolveFallbackPane(
+            prefs.extraPaneEnabled,
+            prefs.extraPaneOrder,
+            prefs.defaultExtraPane,
+          ),
+    );
+  }, [
+    prefs.extraPaneEnabled,
+    prefs.extraPaneOrder,
+    prefs.defaultExtraPane,
+  ]);
 
   useEffect(() => {
     void api.saveFeaturePermissions(prefs.permissions).catch(() => {
@@ -3501,6 +3563,7 @@ export default function App() {
         <WindowChrome
           overlay={Boolean(wallpaperUrl) || Boolean(boot)}
           version={appVersion}
+          themeStyle={prefs.themeStyle}
           updateAvailable={Boolean(
             updateInfo?.updateAvailable &&
               updateInfo.latestVersion !== dismissedUpdateTag,
@@ -3517,6 +3580,7 @@ export default function App() {
             fromCache={boot.fromCache}
             wallpaperUrl={wallpaperUrl}
             wallpaperKind={prefs.wallpaperKind}
+            themeStyle={prefs.themeStyle}
           />
         )}
         <div className={`welcome ${wallpaperUrl ? "has-wallpaper" : ""}`}>
@@ -3538,7 +3602,11 @@ export default function App() {
             </div>
           )}
         <div className="welcome-card">
-          <img className="brand-mark" src="/app-icon.png" alt="" width={72} height={72} />
+          <ThemeBrandIcon
+            styleId={prefs.themeStyle}
+            size={72}
+            className="brand-mark"
+          />
           <h1>青枝</h1>
           <p className="muted">
             打开本地项目，用图形界面完成日常 Git：改动、提交、分支与推拉。
@@ -3752,8 +3820,8 @@ export default function App() {
             </ul>
             <h4>设置（全屏）</h4>
             <ul>
-              <li>账号登录 / 身份与远程 / 外观 / 行为 / 语言 / 网络 / 重置 / 关于。</li>
-              <li>外观：主题、字体、壁纸；行为：最近打开、提交图、缓存、同步方式、Release 仓库。</li>
+              <li>账号登录 / 身份与远程 / 外观 / 行为 / 布局 / 语言 / 网络 / 重置 / 关于。</li>
+              <li>外观：主题风格、配色、加载页/终端背景；行为：最近打开、提交图、缓存、同步方式、Release 仓库；布局：右侧页签。</li>
               <li>网络：GitHub 克隆镜像与 Hosts 片段；语言：中文 / English，可添加自定义语言代码。</li>
             </ul>
             <h4>多仓库与安全</h4>
@@ -3902,6 +3970,7 @@ export default function App() {
       { id: "identity", title: i18n(loc, "nav.identity"), desc: i18n(loc, "nav.identity.desc") },
       { id: "appearance", title: i18n(loc, "nav.appearance"), desc: i18n(loc, "nav.appearance.desc") },
       { id: "behavior", title: i18n(loc, "nav.behavior"), desc: i18n(loc, "nav.behavior.desc") },
+      { id: "layout", title: i18n(loc, "nav.layout"), desc: i18n(loc, "nav.layout.desc") },
       {
         id: "permissions",
         title: i18n(loc, "nav.permissions"),
@@ -3974,84 +4043,295 @@ export default function App() {
                 <section className="settings-section">
                   <div className="settings-pane-intro">
                     <h4>外观</h4>
-                    <p className="muted small">主题色板、字体与壁纸。</p>
+                    <p className="muted small">
+                      主题决定气质与特效，配色决定色板，背景单独设置加载页与终端。
+                    </p>
                   </div>
 
                   <div className="settings-card">
                     <h5>主题</h5>
-                    <div className="theme-swatch-grid" role="listbox" aria-label="主题">
-                      {THEME_OPTIONS.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          role="option"
-                          aria-selected={prefs.theme === t.id}
-                          className={`theme-swatch${prefs.theme === t.id ? " is-active" : ""}`}
-                          onClick={() => updatePrefs({ theme: t.id })}
-                        >
-                          <span
-                            className="theme-swatch-chip"
-                            style={{ background: t.swatch }}
-                          />
-                          <span className="theme-swatch-label">{t.label}</span>
-                        </button>
-                      ))}
+                    <p className="muted small" style={{ marginTop: 0 }}>
+                      青枝无特效；其他风格含专属图标、指针拖尾、点击涟漪与页面动效。
+                    </p>
+                    <div
+                      className="theme-style-grid"
+                      role="listbox"
+                      aria-label="主题风格"
+                    >
+                      {THEME_STYLES.map((style) => {
+                        const active = prefs.themeStyle === style.id;
+                        return (
+                          <button
+                            key={style.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            className={`theme-style-card${active ? " is-active" : ""}`}
+                            onClick={() => {
+                              const keep =
+                                prefs.themePalette === "custom"
+                                  ? "custom"
+                                  : prefs.themePalette;
+                              updatePrefs({
+                                themeStyle: style.id,
+                                themePalette: keep,
+                              });
+                            }}
+                          >
+                            <span
+                              className="theme-style-preview"
+                              aria-hidden
+                              style={{
+                                background: `linear-gradient(135deg, ${style.palettes[0].tokens.bg} 0%, ${style.palettes[0].tokens.panel} 48%, ${style.palettes[0].tokens.accent} 100%)`,
+                              }}
+                            >
+                              <ThemeBrandIcon
+                                styleId={style.id}
+                                size={28}
+                                className="theme-style-preview-icon"
+                              />
+                              <span className="theme-style-preview-dots">
+                                <i
+                                  style={{
+                                    background: style.palettes[0].tokens.accent,
+                                  }}
+                                />
+                                <i
+                                  style={{
+                                    background: style.palettes[1].tokens.accent,
+                                  }}
+                                />
+                                <i
+                                  style={{
+                                    background: style.palettes[2].tokens.accent,
+                                  }}
+                                />
+                              </span>
+                            </span>
+                            <strong>{style.label}</strong>
+                            <span className="muted small">{style.blurb}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="settings-card">
+                    <h5>配色</h5>
+                    <p className="muted small" style={{ marginTop: 0 }}>
+                      基于「{getThemeStyle(prefs.themeStyle).label}
+                      」的三套预设，或自定义强调色与背景。
+                    </p>
+                    <div
+                      className="theme-palette-grid"
+                      role="listbox"
+                      aria-label="配色"
+                    >
+                      {getThemeStyle(prefs.themeStyle).palettes.map((p) => {
+                        const active = prefs.themePalette === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            className={`theme-palette-card${active ? " is-active" : ""}`}
+                            onClick={() =>
+                              updatePrefs({ themePalette: p.id })
+                            }
+                          >
+                            <span
+                              className="theme-palette-chip"
+                              style={{
+                                background: `linear-gradient(90deg, ${p.tokens.bg}, ${p.tokens.panel} 55%, ${p.tokens.accent})`,
+                              }}
+                            />
+                            <span className="theme-palette-meta">
+                              <strong>{p.label}</strong>
+                              <em>{p.tokens.scheme === "dark" ? "深色" : "浅色"}</em>
+                            </span>
+                          </button>
+                        );
+                      })}
                       <button
                         type="button"
                         role="option"
-                        aria-selected={prefs.theme === "custom"}
-                        className={`theme-swatch${prefs.theme === "custom" ? " is-active" : ""}`}
-                        onClick={() => updatePrefs({ theme: "custom" })}
+                        aria-selected={prefs.themePalette === "custom"}
+                        className={`theme-palette-card${
+                          prefs.themePalette === "custom" ? " is-active" : ""
+                        }`}
+                        onClick={() =>
+                          updatePrefs({ themePalette: "custom" })
+                        }
                       >
                         <span
-                          className="theme-swatch-chip"
+                          className="theme-palette-chip"
                           style={{
-                            background: `linear-gradient(135deg, ${prefs.customAccent}, ${prefs.customBg})`,
+                            background: `linear-gradient(90deg, ${prefs.customBg}, ${prefs.customAccent})`,
                           }}
                         />
-                        <span className="theme-swatch-label">自定义</span>
+                        <span className="theme-palette-meta">
+                          <strong>自定义</strong>
+                          <em>自由调色</em>
+                        </span>
                       </button>
                     </div>
-                    {prefs.theme === "custom" && (
-                      <div className="theme-custom-row">
-          <label className="settings-field">
-                          <span>明暗</span>
-                          <select
-                            value={prefs.customScheme}
-                            onChange={(e) =>
-                              updatePrefs({
-                                customScheme:
-                                  e.target.value === "dark" ? "dark" : "light",
-                              })
+                    {prefs.themePalette === "custom" && (
+                      <div className="theme-custom-studio">
+                        <div
+                          className="theme-custom-preview"
+                          style={{ background: prefs.customBg }}
+                        >
+                          <div className="theme-custom-preview-card">
+                            <span
+                              className="theme-custom-preview-chip"
+                              style={{ background: prefs.customAccent }}
+                            />
+                            <div>
+                              <strong style={{ color: prefs.customAccent }}>
+                                预览
+                              </strong>
+                              <em
+                                style={{
+                                  color:
+                                    prefs.customScheme === "dark"
+                                      ? "#9aa3ad"
+                                      : "#5c6570",
+                                }}
+                              >
+                                {prefs.customScheme === "dark" ? "深色" : "浅色"}{" "}
+                                · {prefs.customAccent}
+                              </em>
+                            </div>
+                            <button
+                              type="button"
+                              className="theme-custom-preview-btn"
+                              style={{
+                                background: prefs.customAccent,
+                                color:
+                                  prefs.customScheme === "dark"
+                                    ? "#0c121c"
+                                    : "#fff",
+                              }}
+                            >
+                              强调按钮
+                            </button>
+                          </div>
+                        </div>
+
+                        <div
+                          className="theme-custom-scheme"
+                          role="radiogroup"
+                          aria-label="明暗"
+                        >
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={prefs.customScheme === "light"}
+                            className={
+                              prefs.customScheme === "light" ? "is-on" : ""
+                            }
+                            onClick={() =>
+                              updatePrefs({ customScheme: "light" })
                             }
                           >
-                            <option value="light">浅色</option>
-                            <option value="dark">深色</option>
-                          </select>
-                        </label>
-                        <label className="settings-field">
-                          <span>强调色</span>
-            <input
-                            type="color"
-                            value={prefs.customAccent}
-              onChange={(e) =>
-                              updatePrefs({ customAccent: e.target.value })
-              }
-            />
-          </label>
-          <label className="settings-field">
-                          <span>背景色</span>
-            <input
-                            type="color"
-                            value={prefs.customBg}
-              onChange={(e) =>
-                              updatePrefs({ customBg: e.target.value })
-              }
-            />
-          </label>
+                            浅色
+                          </button>
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={prefs.customScheme === "dark"}
+                            className={
+                              prefs.customScheme === "dark" ? "is-on" : ""
+                            }
+                            onClick={() =>
+                              updatePrefs({ customScheme: "dark" })
+                            }
+                          >
+                            深色
+                          </button>
+                        </div>
+
+                        <div className="theme-custom-swatches">
+                          <label className="theme-custom-swatch">
+                            <span
+                              className="theme-custom-swatch-disc"
+                              style={{ background: prefs.customAccent }}
+                            >
+                              <input
+                                type="color"
+                                value={prefs.customAccent}
+                                onChange={(e) =>
+                                  updatePrefs({
+                                    customAccent: e.target.value,
+                                  })
+                                }
+                                aria-label="强调色"
+                              />
+                            </span>
+                            <span className="theme-custom-swatch-meta">
+                              <strong>强调色</strong>
+                              <em>{prefs.customAccent}</em>
+                            </span>
+                          </label>
+                          <label className="theme-custom-swatch">
+                            <span
+                              className="theme-custom-swatch-disc is-bg"
+                              style={{ background: prefs.customBg }}
+                            >
+                              <input
+                                type="color"
+                                value={prefs.customBg}
+                                onChange={(e) =>
+                                  updatePrefs({ customBg: e.target.value })
+                                }
+                                aria-label="背景色"
+                              />
+                            </span>
+                            <span className="theme-custom-swatch-meta">
+                              <strong>背景色</strong>
+                              <em>{prefs.customBg}</em>
+                            </span>
+                          </label>
+                        </div>
+
+                        <div className="theme-custom-presets" aria-label="快捷色">
+                          {(
+                            [
+                              "#1a7a62",
+                              "#3d8b5a",
+                              "#5eb0ff",
+                              "#8e7dff",
+                              "#e07a5f",
+                              "#c49a2a",
+                              "#5b6b7c",
+                              "#2ee6a8",
+                            ] as const
+                          ).map((hex) => (
+                            <button
+                              key={hex}
+                              type="button"
+                              className={
+                                "theme-custom-preset" +
+                                (prefs.customAccent.toLowerCase() === hex
+                                  ? " is-on"
+                                  : "")
+                              }
+                              style={{ background: hex }}
+                              title={hex}
+                              aria-label={`强调色 ${hex}`}
+                              onClick={() =>
+                                updatePrefs({ customAccent: hex })
+                              }
+                            />
+                          ))}
+                        </div>
                       </div>
                     )}
-                    <label className="settings-field" style={{ marginTop: "0.75rem" }}>
+                    <label
+                      className="settings-field"
+                      style={{ marginTop: "0.75rem" }}
+                    >
                       <span>字体大小</span>
                       <select
                         value={prefs.fontSize}
@@ -4067,9 +4347,16 @@ export default function App() {
                     </label>
                   </div>
 
+                  <div className="settings-pane-intro appearance-bg-intro">
+                    <h4>背景</h4>
+                    <p className="muted small">
+                      加载页与终端可分别设置背景；不影响主题配色。
+                    </p>
+                  </div>
+
                   <div className="wallpaper-panel">
                     <div className="wallpaper-panel-head">
-                      <h4>加载页壁纸</h4>
+                      <h4>加载页背景</h4>
                       <p className="muted small">
                         从 Wallpaper Engine 选取壁纸，或自行选择本地文件。
                       </p>
@@ -4262,7 +4549,7 @@ export default function App() {
                     <div className="wallpaper-panel-head">
                       <h4>终端背景</h4>
                       <p className="muted small">
-                        仅静态图片：可从 Wallpaper Engine 选用，或本地自选。
+                        仅支持静态图片：可从 Wallpaper Engine 选用，或本地自选。
                       </p>
                     </div>
                     <div className="wallpaper-preview-frame">
@@ -4399,7 +4686,9 @@ export default function App() {
                 <section className="settings-section">
                   <div className="settings-pane-intro">
                     <h4>行为</h4>
-                    <p className="muted small">打开习惯、同步方式与 Release 仓库。</p>
+                    <p className="muted small">
+                      打开习惯、同步方式与 Release 仓库。
+                    </p>
                   </div>
                   <div className="pref-cards" role="group" aria-label="行为选项">
                     <label
@@ -5029,6 +5318,21 @@ export default function App() {
                 </section>
               )}
 
+              {settingsPage === "layout" && (
+                <section className="settings-section">
+                  <div className="settings-pane-intro">
+                    <h4>{i18n(loc, "nav.layout")}</h4>
+                    <p className="muted small">{i18n(loc, "nav.layout.desc")}</p>
+                  </div>
+                  <ExtraPanePrefsCard
+                    locale={loc}
+                    order={prefs.extraPaneOrder}
+                    enabled={prefs.extraPaneEnabled}
+                    onChange={(patch) => updatePrefs(patch)}
+                  />
+                </section>
+              )}
+
               {settingsPage === "permissions" && (
                 <section className="settings-section">
                   <div className="settings-pane-intro">
@@ -5166,6 +5470,9 @@ export default function App() {
                       ...DEFAULT_PREFS,
                       enabledLocales: [...DEFAULT_PREFS.enabledLocales],
                       permissions: { ...DEFAULT_PREFS.permissions },
+                      extraPaneOrder: [...DEFAULT_PREFS.extraPaneOrder],
+                      extraPaneEnabled: { ...DEFAULT_PREFS.extraPaneEnabled },
+                      defaultExtraPane: DEFAULT_PREFS.defaultExtraPane,
                     };
                     savePrefs(next);
                     setPrefs(next);
@@ -5285,6 +5592,7 @@ export default function App() {
       <WindowChrome
         overlay={Boolean(boot && wallpaperUrl)}
         version={appVersion}
+        themeStyle={prefs.themeStyle}
         updateAvailable={Boolean(
           updateInfo?.updateAvailable &&
             updateInfo.latestVersion !== dismissedUpdateTag,
@@ -5301,6 +5609,7 @@ export default function App() {
           fromCache={boot.fromCache}
           wallpaperUrl={wallpaperUrl}
           wallpaperKind={prefs.wallpaperKind}
+          themeStyle={prefs.themeStyle}
         />
       )}
       <div className={`app${entering ? " app-enter" : ""}`}>
@@ -6514,6 +6823,8 @@ export default function App() {
         <ExtraPane
           pane={pane}
           onPane={setPane}
+          extraPaneOrder={prefs.extraPaneOrder}
+          extraPaneEnabled={prefs.extraPaneEnabled}
           overviewStatus={status}
           overviewBranches={branches}
           overviewPlatform={overviewPlatform}

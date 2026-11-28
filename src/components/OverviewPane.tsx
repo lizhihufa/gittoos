@@ -260,7 +260,7 @@ export function OverviewPane(props: Props) {
               type="button"
               className={
                 props.platform === id
-                  ? "pane-btn is-on"
+                  ? "pane-btn pane-btn--ghost is-on"
                   : "pane-btn pane-btn--ghost"
               }
               onClick={() => props.onPlatform(id)}
@@ -385,10 +385,8 @@ export function OverviewPane(props: Props) {
                 </ul>
               )}
             </div>
-          </div>
 
-          <div className="overview-charts">
-            <div className="overview-chart-card overview-chart-card--wide">
+            <div className="overview-chart-card">
               <h5>{i18n(loc, "overview.calendar")}</h5>
               {calendar.every((d) => d.count === 0) ? (
                 <p className="muted small">{i18n(loc, "overview.noActivity")}</p>
@@ -437,9 +435,7 @@ export function OverviewPane(props: Props) {
                 </ul>
               )}
             </div>
-          </div>
 
-          <div className="overview-charts">
             <div className="overview-chart-card">
               <h5>{i18n(loc, "overview.branches")}</h5>
               {branchRows.length === 0 ? (
@@ -489,9 +485,7 @@ export function OverviewPane(props: Props) {
                 </ul>
               )}
             </div>
-          </div>
 
-          <div className="overview-charts">
             <div className="overview-chart-card overview-chart-card--wide">
               <h5>{i18n(loc, "overview.timing")}</h5>
               {timingSeries.samples.length === 0 ? (
@@ -558,6 +552,11 @@ export function OverviewPane(props: Props) {
                   {stats.description ? (
                     <p className="muted small overview-desc">{stats.description}</p>
                   ) : null}
+                  <p className="muted small overview-caps">
+                    {props.platform === "github"
+                      ? i18n(loc, "overview.capsGithub")
+                      : i18n(loc, "overview.capsGitee")}
+                  </p>
                 </div>
                 <span className="muted small">
                   {stats.privateRepo
@@ -672,9 +671,7 @@ export function OverviewPane(props: Props) {
                     </>
                   )}
                 </div>
-              </div>
 
-              <div className="overview-charts">
                 <div className="overview-chart-card">
                   <h5>{i18n(loc, "overview.contributors")}</h5>
                   {stats.contributors.length === 0 ? (
@@ -700,44 +697,44 @@ export function OverviewPane(props: Props) {
                   )}
                 </div>
 
-                <div className="overview-chart-card">
-                  <h5>{i18n(loc, "overview.actions")}</h5>
-                  {(stats.workflowRuns ?? []).length === 0 ? (
-                    <p className="muted small">
-                      {props.platform === "gitee"
-                        ? i18n(loc, "overview.actionsGitee")
-                        : i18n(loc, "overview.actionsEmpty")}
-                    </p>
-                  ) : (
-                    <ul className="overview-runs">
-                      {(stats.workflowRuns ?? []).map((run, i) => (
-                        <li key={`${run.name}-${run.createdAt}-${i}`}>
-                          <span
-                            className={`overview-run-dot ${runTone(run.status, run.conclusion)}`}
-                          />
-                          <div className="overview-run-meta">
-                            <button
-                              type="button"
-                              className="linkish"
-                              disabled={!run.htmlUrl}
-                              onClick={() => {
-                                if (run.htmlUrl) void openUrl(run.htmlUrl);
-                              }}
-                            >
-                              {run.name}
-                            </button>
-                            <span className="muted small">
-                              {run.conclusion || run.status}
-                              {run.createdAt
-                                ? ` · ${run.createdAt.replace("T", " ").slice(0, 16)}`
-                                : ""}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                {props.platform === "github" ? (
+                  <div className="overview-chart-card">
+                    <h5>{i18n(loc, "overview.actions")}</h5>
+                    {(stats.workflowRuns ?? []).length === 0 ? (
+                      <p className="muted small">
+                        {i18n(loc, "overview.actionsEmpty")}
+                      </p>
+                    ) : (
+                      <ul className="overview-runs">
+                        {(stats.workflowRuns ?? []).map((run, i) => (
+                          <li key={`${run.name}-${run.createdAt}-${i}`}>
+                            <span
+                              className={`overview-run-dot ${runTone(run.status, run.conclusion)}`}
+                            />
+                            <div className="overview-run-meta">
+                              <button
+                                type="button"
+                                className="linkish"
+                                disabled={!run.htmlUrl}
+                                onClick={() => {
+                                  if (run.htmlUrl) void openUrl(run.htmlUrl);
+                                }}
+                              >
+                                {run.name}
+                              </button>
+                              <span className="muted small">
+                                {run.conclusion || run.status}
+                                {run.createdAt
+                                  ? ` · ${run.createdAt.replace("T", " ").slice(0, 16)}`
+                                  : ""}
+                              </span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
               </div>
 
               <p className="muted small overview-meta-foot">

@@ -120,11 +120,11 @@ fn fetch_github(owner: &str, repo: &str) -> Result<PlatformRepoStats, String> {
             .set("X-GitHub-Api-Version", "2022-11-28")
             .call()
         {
-            Ok(resp) if (200..300).contains(&resp.status()) => {
-                let map: serde_json::Map<String, serde_json::Value> =
-                    resp.into_json().unwrap_or_default();
-                share_languages(map)
-            }
+            Ok(resp) if (200..300).contains(&resp.status()) => resp
+                .into_json::<serde_json::Value>()
+                .ok()
+                .map(parse_language_payload)
+                .unwrap_or_default(),
             _ => vec![],
         }
     };
@@ -321,22 +321,35 @@ fn fetch_gitee(owner: &str, repo: &str) -> Result<PlatformRepoStats, String> {
         let url = format!(
             "https://gitee.com/api/v5/repos/{owner}/{repo}/languages?access_token={token}"
         );
-        match agent.get(&url).set("User-Agent", "qingzhi").call() {
-            Ok(resp) if (200..300).contains(&resp.status()) => {
-                // Gitee may return { "Java": 123 } or nested — try map of numbers
-                match resp.into_json::<serde_json::Value>() {
-                    Ok(serde_json::Value::Object(map)) => {
-                        let flat: serde_json::Map<String, serde_json::Value> = map
-                            .into_iter()
-                            .filter(|(_, v)| v.as_u64().is_some() || v.as_f64().is_some())
-                            .collect();
-                        share_languages(flat)
-                    }
-                    _ => vec![],
-                }
-            }
+        let mut list = match agent
+            .get(&url)
+            .set("User-Agent", "qingzhi")
+            .set("Accept", "application/json")
+            .call()
+        {
+            Ok(resp) if (200..300).contains(&resp.status()) => resp
+                .into_json::<serde_json::Value>()
+                .ok()
+                .map(parse_language_payload)
+                .unwrap_or_default(),
             _ => vec![],
+        };
+        // Gitee sometimes omits /languages for mirrors; fall back to primary language.
+        if list.is_empty() {
+            if let Some(name) = meta_json
+                .get("language")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                list.push(PlatformLanguageShare {
+                    name: name.to_string(),
+                    bytes: 1,
+                    percent: 100.0,
+                });
+            }
         }
+        list
     };
 
     let contributors = {
@@ -441,23 +454,79 @@ fn fetch_gitee(owner: &str, repo: &str) -> Result<PlatformRepoStats, String> {
     })
 }
 
-fn share_languages(map: serde_json::Map<String, serde_json::Value>) -> Vec<PlatformLanguageShare> {
-    let mut items: Vec<(String, u64)> = map
-        .into_iter()
-        .filter_map(|(k, v)| {
-            let n = v.as_u64().or_else(|| v.as_f64().map(|f| f as u64))?;
-            Some((k, n))
-        })
-        .collect();
-    items.sort_by(|a, b| b.1.cmp(&a.1));
-    let total: u64 = items.iter().map(|(_, n)| *n).sum::<u64>().max(1);
+fn json_number(v: &serde_json::Value) -> Option<f64> {
+    v.as_f64()
+        .or_else(|| v.as_u64().map(|n| n as f64))
+        .or_else(|| v.as_i64().map(|n| n as f64))
+        .or_else(|| v.as_str()?.trim().parse::<f64>().ok())
+}
+
+fn share_from_weights(mut items: Vec<(String, f64)>) -> Vec<PlatformLanguageShare> {
+    items.retain(|(name, w)| !name.is_empty() && *w > 0.0);
+    if items.is_empty() {
+        return vec![];
+    }
+    items.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let total: f64 = items.iter().map(|(_, w)| *w).sum::<f64>().max(1e-9);
     items
         .into_iter()
         .take(6)
-        .map(|(name, bytes)| PlatformLanguageShare {
+        .map(|(name, weight)| PlatformLanguageShare {
             name,
-            bytes,
-            percent: (bytes as f64) * 100.0 / (total as f64),
+            bytes: weight.round().max(1.0) as u64,
+            percent: weight * 100.0 / total,
         })
         .collect()
+}
+
+fn share_languages(map: serde_json::Map<String, serde_json::Value>) -> Vec<PlatformLanguageShare> {
+    let items: Vec<(String, f64)> = map
+        .into_iter()
+        .filter_map(|(k, v)| Some((k, json_number(&v)?)))
+        .collect();
+    share_from_weights(items)
+}
+
+/// GitHub: { "Rust": 12345 }. Gitee: same or percentages / array forms.
+fn parse_language_payload(body: serde_json::Value) -> Vec<PlatformLanguageShare> {
+    match body {
+        serde_json::Value::Object(map) => {
+            // Nested wrappers occasionally appear.
+            for key in ["languages", "data", "result"] {
+                if let Some(inner) = map.get(key) {
+                    let nested = parse_language_payload(inner.clone());
+                    if !nested.is_empty() {
+                        return nested;
+                    }
+                }
+            }
+            share_languages(map)
+        }
+        serde_json::Value::Array(arr) => {
+            let items: Vec<(String, f64)> = arr
+                .into_iter()
+                .filter_map(|v| {
+                    let obj = v.as_object()?;
+                    let name = obj
+                        .get("language")
+                        .or_else(|| obj.get("name"))
+                        .or_else(|| obj.get("lang"))
+                        .and_then(|x| x.as_str())?
+                        .trim()
+                        .to_string();
+                    let weight = obj
+                        .get("percent")
+                        .or_else(|| obj.get("percentage"))
+                        .or_else(|| obj.get("bytes"))
+                        .or_else(|| obj.get("byte_count"))
+                        .or_else(|| obj.get("value"))
+                        .and_then(json_number)
+                        .unwrap_or(1.0);
+                    Some((name, weight))
+                })
+                .collect();
+            share_from_weights(items)
+        }
+        _ => vec![],
+    }
 }

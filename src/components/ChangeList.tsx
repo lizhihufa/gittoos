@@ -127,14 +127,27 @@ export function ChangeList({
                 <button
                   type="button"
                   className="file-btn"
+                  title={file.path}
                   onClick={() => onSelect(file.path, stagedSection)}
                 >
                   <span className={`status ${statusClass(file)}`}>
                     {statusLabel(file, stagedSection)}
                   </span>
-                  <span className="path">{file.path}</span>
+                  <span className="path">
+                    {(() => {
+                      const { dir, name } = splitPath(file.path);
+                      return (
+                        <>
+                          <span className="path-name">{name}</span>
+                          {dir ? (
+                            <span className="path-dir">{dir}</span>
+                          ) : null}
+                        </>
+                      );
+                    })()}
+                  </span>
                 </button>
-                <div className="row-actions">
+                <div className="row-actions file-row-actions">
                   {onStage && (
                     <button
                       type="button"
@@ -202,6 +215,13 @@ export function ChangeList({
         ))}
     </div>
   );
+}
+
+function splitPath(path: string): { dir: string; name: string } {
+  const norm = path.replace(/\\/g, "/");
+  const i = norm.lastIndexOf("/");
+  if (i < 0) return { dir: "", name: norm };
+  return { dir: norm.slice(0, i + 1), name: norm.slice(i + 1) || norm };
 }
 
 function statusLabel(file: FileChange, stagedSection: boolean): string {

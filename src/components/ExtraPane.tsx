@@ -21,19 +21,22 @@ import {
 import { Terminal } from "./Terminal";
 import type { BranchInfo, RepoStatus } from "../types";
 
-export type Pane =
-  | "overview"
-  | "diff"
-  | "history"
-  | "stash"
-  | "tags"
-  | "terminal"
-  | "releases"
-  | "wiki";
+import {
+  DEFAULT_EXTRA_PANE_ENABLED,
+  DEFAULT_EXTRA_PANE_ORDER,
+  PANE_I18N_KEY,
+  visibleExtraPanes,
+  type ExtraPaneEnabled,
+  type ExtraPaneId,
+} from "../extraPanePrefs";
+
+export type Pane = ExtraPaneId;
 
 interface Props {
   pane: Pane;
   onPane: (pane: Pane) => void;
+  extraPaneOrder?: ExtraPaneId[];
+  extraPaneEnabled?: ExtraPaneEnabled;
   overviewStatus?: RepoStatus | null;
   overviewBranches?: BranchInfo[];
   overviewPlatform?: OverviewPlatform;
@@ -188,25 +191,18 @@ export function ExtraPane(props: Props) {
   return (
     <section className="extra">
       <div className="tabs">
-        {(
-          [
-            ["overview", "pane.overview"],
-            ["diff", "pane.diff"],
-            ["history", "pane.history"],
-            ["stash", "pane.stash"],
-            ["tags", "pane.tags"],
-            ["terminal", "pane.terminal"],
-            ["releases", "pane.releases"],
-            ["wiki", "pane.wiki"],
-          ] as const
-        ).map(([id, key]) => (
+        {visibleExtraPanes(
+          props.extraPaneOrder ?? DEFAULT_EXTRA_PANE_ORDER,
+          props.extraPaneEnabled ?? DEFAULT_EXTRA_PANE_ENABLED,
+          props.pane,
+        ).map((id) => (
           <button
             key={id}
             type="button"
             className={props.pane === id ? "tab active" : "tab"}
             onClick={() => props.onPane(id)}
           >
-            {i18n(loc, key)}
+            {i18n(loc, PANE_I18N_KEY[id])}
           </button>
         ))}
       </div>

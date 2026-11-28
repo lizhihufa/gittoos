@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { ThemeStyleId } from "../themeCatalog";
+import { ThemeBrandIcon } from "../themeIcons";
 
 type Props = {
   /** Transparent chrome so wallpaper can show through (welcome / boot). */
   overlay?: boolean;
   /** App version string, e.g. "1.6.1" */
   version?: string;
+  /** Active appearance style — drives top-left brand icon. */
+  themeStyle?: ThemeStyleId;
   /** When true, show upgrade arrow; otherwise show refresh to re-check. */
   updateAvailable?: boolean;
   updateBusy?: boolean;
@@ -118,6 +122,7 @@ function IconRefresh() {
 export function WindowChrome({
   overlay = false,
   version,
+  themeStyle = "qingzhi",
   updateAvailable = false,
   updateBusy = false,
   onCheckUpdate,
@@ -175,13 +180,10 @@ export function WindowChrome({
             })();
           }}
         >
-          <img
+          <ThemeBrandIcon
+            styleId={themeStyle}
+            size={16}
             className="window-chrome-icon"
-            src="/app-icon.png"
-            alt=""
-            width={16}
-            height={16}
-            draggable={false}
           />
           <span className="window-chrome-title">{titleText}</span>
         </div>

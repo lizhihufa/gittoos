@@ -1,71 +1,47 @@
 import {
+  DEFAULT_EXTRA_PANE_ENABLED,
+  DEFAULT_EXTRA_PANE_ORDER,
+  normalizeDefaultExtraPane,
+  normalizeExtraPaneEnabled,
+  normalizeExtraPaneOrder,
+  partitionExtraPaneOrder,
+  type ExtraPaneEnabled,
+  type ExtraPaneId,
+} from "./extraPanePrefs";
+import {
   DEFAULT_FEATURE_PERMISSIONS,
   parseFeaturePermissions,
   type FeaturePermissions,
 } from "./permissions";
+import {
+  DEFAULT_THEME_PALETTE,
+  DEFAULT_THEME_STYLE,
+  isThemePaletteId,
+  isThemeStyleId,
+  migrateLegacyTheme,
+  resolveThemeTokens,
+  type ColorScheme,
+  type ThemePaletteId,
+  type ThemeStyleId,
+} from "./themeCatalog";
+import { applyThemeFx } from "./themeFx";
 
-export type { FeaturePermissions };
+export type { FeaturePermissions, ColorScheme, ThemePaletteId, ThemeStyleId };
+export { THEME_STYLES, getThemeStyle } from "./themeCatalog";
 
 const CLONE_KEY = "gittool.cloneUrl";
 const PREFS_KEY = "gittool.prefs";
 const TABS_KEY = "gittool.openRepos";
 
-/** Six curated themes + custom. */
-export type ThemeId =
-  | "ink"
-  | "night"
-  | "bamboo"
-  | "ember"
-  | "mist"
-  | "tide"
-  | "custom";
-
 export type FontSizeId = "normal" | "large";
 export type WallpaperKind = "none" | "image" | "video";
-export type ColorScheme = "light" | "dark";
-
-export const THEME_OPTIONS: {
-  id: Exclude<ThemeId, "custom">;
-  label: string;
-  scheme: ColorScheme;
-  /** Swatch accent for picker. */
-  swatch: string;
-}[] = [
-  { id: "ink", label: "青砚", scheme: "light", swatch: "#1a7a62" },
-  { id: "night", label: "夜航", scheme: "dark", swatch: "#5eb0ff" },
-  { id: "bamboo", label: "竹雾", scheme: "light", swatch: "#3d8b5a" },
-  { id: "ember", label: "朱砂", scheme: "dark", swatch: "#e07a5f" },
-  { id: "mist", label: "云灰", scheme: "light", swatch: "#5b6b7c" },
-  { id: "tide", label: "海礁", scheme: "dark", swatch: "#3db8a0" },
-];
-
-const THEME_IDS = new Set<string>([
-  ...THEME_OPTIONS.map((t) => t.id),
-  "custom",
-]);
-
-/** Map legacy theme ids → new ones. */
-const LEGACY_THEME: Record<string, ThemeId> = {
-  light: "ink",
-  dark: "night",
-  forest: "bamboo",
-  nord: "tide",
-  solar: "mist",
-  tokyo: "night",
-  mocha: "ember",
-};
-
-export function themeScheme(
-  theme: ThemeId,
-  customScheme: ColorScheme = "light",
-): ColorScheme {
-  if (theme === "custom") return customScheme;
-  return THEME_OPTIONS.find((t) => t.id === theme)?.scheme ?? "light";
-}
 
 export interface AppPrefs {
-  theme: ThemeId;
-  /** Used when theme === "custom". */
+  /** Visual style family (青枝 / 水墨 / …). */
+  themeStyle: ThemeStyleId;
+  /** Palette within the style, or custom. */
+  themePalette: ThemePaletteId;
+  /** Used when themePalette === "custom". */
   customScheme: ColorScheme;
   customAccent: string;
   customBg: string;
@@ -104,10 +80,17 @@ export interface AppPrefs {
   hostsAuto: boolean;
   /** Feature permission switches (enforced in UI + backend). */
   permissions: FeaturePermissions;
+  /** Right ExtraPane tab order (includes disabled tabs for stable restore). */
+  extraPaneOrder: ExtraPaneId[];
+  /** Which ExtraPane tabs are shown in the tab bar. */
+  extraPaneEnabled: ExtraPaneEnabled;
+  /** Default ExtraPane when opening a repo / app. */
+  defaultExtraPane: ExtraPaneId;
 }
 
 export const DEFAULT_PREFS: AppPrefs = {
-  theme: "ink",
+  themeStyle: DEFAULT_THEME_STYLE,
+  themePalette: DEFAULT_THEME_PALETTE,
   customScheme: "light",
   customAccent: "#1a7a62",
   customBg: "#f2f5f3",
@@ -134,6 +117,9 @@ export const DEFAULT_PREFS: AppPrefs = {
   hostsText: "",
   hostsAuto: false,
   permissions: { ...DEFAULT_FEATURE_PERMISSIONS },
+  extraPaneOrder: [...DEFAULT_EXTRA_PANE_ORDER],
+  extraPaneEnabled: { ...DEFAULT_EXTRA_PANE_ENABLED },
+  defaultExtraPane: "overview",
 };
 
 function clampPercent(value: unknown, fallback: number): number {
@@ -189,16 +175,40 @@ export function saveCloneUrl(url: string) {
   }
 }
 
-function parseTheme(value: unknown): ThemeId {
-  if (typeof value !== "string") return "ink";
-  if (THEME_IDS.has(value)) return value as ThemeId;
-  return LEGACY_THEME[value] ?? "ink";
+function parseAppearanceTheme(parsed: Partial<AppPrefs> & { theme?: unknown }): {
+  themeStyle: ThemeStyleId;
+  themePalette: ThemePaletteId;
+} {
+  if (isThemeStyleId(parsed.themeStyle) && isThemePaletteId(parsed.themePalette)) {
+    return {
+      themeStyle: parsed.themeStyle,
+      themePalette: parsed.themePalette,
+    };
+  }
+  if (isThemeStyleId(parsed.themeStyle)) {
+    return {
+      themeStyle: parsed.themeStyle,
+      themePalette: isThemePaletteId(parsed.themePalette)
+        ? parsed.themePalette
+        : DEFAULT_THEME_PALETTE,
+    };
+  }
+  return migrateLegacyTheme(parsed.theme);
 }
 
 export function loadPrefs(): AppPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    if (!raw) return { ...DEFAULT_PREFS, enabledLocales: [...DEFAULT_PREFS.enabledLocales] };
+    if (!raw) {
+      return {
+        ...DEFAULT_PREFS,
+        enabledLocales: [...DEFAULT_PREFS.enabledLocales],
+        permissions: { ...DEFAULT_FEATURE_PERMISSIONS },
+        extraPaneOrder: [...DEFAULT_EXTRA_PANE_ORDER],
+        extraPaneEnabled: { ...DEFAULT_EXTRA_PANE_ENABLED },
+        defaultExtraPane: "overview",
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<AppPrefs> & {
       customLocales?: unknown;
     };
@@ -206,8 +216,10 @@ export function loadPrefs(): AppPrefs {
     const termKindRaw = parseWallpaperKind(parsed.terminalWallpaperKind);
     const terminalWallpaperKind: "none" | "image" =
       termKindRaw === "image" ? "image" : "none";
+    const appearance = parseAppearanceTheme(parsed);
     return {
-      theme: parseTheme(parsed.theme),
+      themeStyle: appearance.themeStyle,
+      themePalette: appearance.themePalette,
       customScheme: parsed.customScheme === "dark" ? "dark" : "light",
       customAccent: parseHexColor(
         parsed.customAccent,
@@ -269,12 +281,30 @@ export function loadPrefs(): AppPrefs {
       hostsText: typeof parsed.hostsText === "string" ? parsed.hostsText : "",
       hostsAuto: parsed.hostsAuto === true,
       permissions: parseFeaturePermissions(parsed.permissions),
+      ...(() => {
+        const extraPaneEnabled = normalizeExtraPaneEnabled(
+          parsed.extraPaneEnabled,
+        );
+        const extraPaneOrder = partitionExtraPaneOrder(
+          normalizeExtraPaneOrder(parsed.extraPaneOrder),
+          extraPaneEnabled,
+        );
+        const defaultExtraPane = normalizeDefaultExtraPane(
+          parsed.defaultExtraPane,
+          extraPaneEnabled,
+          extraPaneOrder,
+        );
+        return { extraPaneOrder, extraPaneEnabled, defaultExtraPane };
+      })(),
     };
   } catch {
     return {
       ...DEFAULT_PREFS,
       enabledLocales: [...DEFAULT_PREFS.enabledLocales],
       permissions: { ...DEFAULT_FEATURE_PERMISSIONS },
+      extraPaneOrder: [...DEFAULT_EXTRA_PANE_ORDER],
+      extraPaneEnabled: { ...DEFAULT_EXTRA_PANE_ENABLED },
+      defaultExtraPane: "overview",
     };
   }
 }
@@ -287,20 +317,13 @@ export function savePrefs(prefs: AppPrefs) {
   }
 }
 
-function shade(hex: string, amount: number): string {
-  const n = hex.replace("#", "");
-  if (n.length !== 6) return hex;
-  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  const r = clamp(parseInt(n.slice(0, 2), 16) + amount);
-  const g = clamp(parseInt(n.slice(2, 4), 16) + amount);
-  const b = clamp(parseInt(n.slice(4, 6), 16) + amount);
-  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
-}
-
 export function applyPrefsToDocument(prefs: AppPrefs) {
   const root = document.documentElement;
-  root.dataset.theme = prefs.theme;
-  root.dataset.scheme = themeScheme(prefs.theme, prefs.customScheme);
+  const tokens = resolveThemeTokens(prefs);
+  root.dataset.themeStyle = prefs.themeStyle;
+  root.dataset.themePalette = prefs.themePalette;
+  root.dataset.theme = `${prefs.themeStyle}-${prefs.themePalette}`;
+  root.dataset.scheme = tokens.scheme;
   root.dataset.fontSize = prefs.fontSize;
   root.lang = prefs.locale || "zh-CN";
   root.style.setProperty(
@@ -316,44 +339,24 @@ export function applyPrefsToDocument(prefs: AppPrefs) {
     String(clampPercent(prefs.terminalWallpaperScrim, 55) / 100),
   );
 
-  if (prefs.theme === "custom") {
-    const accent = prefs.customAccent || DEFAULT_PREFS.customAccent;
-    const bg = prefs.customBg || DEFAULT_PREFS.customBg;
-    const dark = prefs.customScheme === "dark";
-    root.style.setProperty("--accent", accent);
-    root.style.setProperty("--accent-hover", shade(accent, dark ? 18 : -18));
-    root.style.setProperty("--bg", bg);
-    root.style.setProperty("--panel", shade(bg, dark ? 14 : 10));
-    root.style.setProperty("--surface", shade(bg, dark ? 8 : 6));
-    root.style.setProperty("--header-bg", shade(bg, dark ? 18 : -6));
-    root.style.setProperty("--tab-bg", shade(bg, dark ? 18 : -6));
-    root.style.setProperty("--control-bg", shade(bg, dark ? -8 : 14));
-    root.style.setProperty("--btn-bg", shade(bg, dark ? 18 : 14));
-    root.style.setProperty("--line", shade(bg, dark ? 36 : -28));
-    root.style.setProperty("--text", dark ? "#e8eef4" : "#1a1f24");
-    root.style.setProperty("--muted", dark ? "#8b97a8" : "#5c6570");
-    root.style.setProperty("--add", accent);
-    root.style.setProperty("--hunk", accent);
-  } else {
-    for (const key of [
-      "--accent",
-      "--accent-hover",
-      "--bg",
-      "--panel",
-      "--surface",
-      "--header-bg",
-      "--tab-bg",
-      "--control-bg",
-      "--btn-bg",
-      "--line",
-      "--text",
-      "--muted",
-      "--add",
-      "--hunk",
-    ]) {
-      root.style.removeProperty(key);
-    }
-  }
+  root.style.setProperty("--bg", tokens.bg);
+  root.style.setProperty("--panel", tokens.panel);
+  root.style.setProperty("--surface", tokens.surface);
+  root.style.setProperty("--line", tokens.line);
+  root.style.setProperty("--text", tokens.text);
+  root.style.setProperty("--muted", tokens.muted);
+  root.style.setProperty("--accent", tokens.accent);
+  root.style.setProperty("--accent-hover", tokens.accentHover);
+  root.style.setProperty("--danger", tokens.danger);
+  root.style.setProperty("--add", tokens.add);
+  root.style.setProperty("--del", tokens.del);
+  root.style.setProperty("--hunk", tokens.hunk);
+  root.style.setProperty("--tab-bg", tokens.tabBg);
+  root.style.setProperty("--control-bg", tokens.controlBg);
+  root.style.setProperty("--header-bg", tokens.headerBg);
+  root.style.setProperty("--btn-bg", tokens.btnBg);
+  root.style.setProperty("--btn-hover-border", tokens.btnHoverBorder);
+  applyThemeFx(prefs.themeStyle);
 }
 
 export function resolveGithubMirrorPrefix(prefs: AppPrefs): string {

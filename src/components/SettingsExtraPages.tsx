@@ -451,6 +451,9 @@ export function SettingsResetPage({
                 ...DEFAULT_PREFS,
                 enabledLocales: [...DEFAULT_PREFS.enabledLocales],
                 permissions: { ...DEFAULT_PREFS.permissions },
+                extraPaneOrder: [...DEFAULT_PREFS.extraPaneOrder],
+                extraPaneEnabled: { ...DEFAULT_PREFS.extraPaneEnabled },
+                defaultExtraPane: DEFAULT_PREFS.defaultExtraPane,
               });
               setNotice("已重置设置");
             })();
