@@ -26,6 +26,7 @@ import {
   type OverviewPlatform,
 } from "./OverviewPane";
 import { Terminal } from "./Terminal";
+import { writeTextExempt } from "../copyGuard";
 import type { BranchInfo, RepoStatus } from "../types";
 
 type CommitMenuState = {
@@ -172,6 +173,8 @@ interface Props {
   onFeatureDenied?: (feature: "release" | "wiki") => void;
   onConfigureReleaseRepo?: () => void;
   updateProgress: { percent: number; label: string } | null;
+  /** Publish / save-notes progress — separate from app update banner. */
+  releaseProgress?: { percent: number; label: string } | null;
   wikiProgress?: { percent: number; label: string } | null;
   locale?: string;
 }
@@ -569,14 +572,14 @@ export function ExtraPane(props: Props) {
                       className={`commit-main timeline-main${
                         selected ? " active" : ""
                       }`}
-                      title="左键查看改动 · 右键更多操作"
+                      title="左键查看改动 · 右键操作菜单"
                       onClick={() => props.onSelectCommit(c.hash)}
                       onContextMenu={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         const pad = 8;
                         const menuW = 168;
-                        const menuH = 220;
+                        const menuH = 200;
                         const x = Math.min(
                           e.clientX,
                           window.innerWidth - menuW - pad,
@@ -585,12 +588,12 @@ export function ExtraPane(props: Props) {
                           e.clientY,
                           window.innerHeight - menuH - pad,
                         );
+                        // Right-click: actions only — do not open the commit.
                         setCommitMenu({
                           commit: c,
                           x: Math.max(pad, x),
                           y: Math.max(pad, y),
                         });
-                        props.onSelectCommit(c.hash);
                       }}
                     >
                       {props.showCommitGraph !== false ? (
@@ -647,22 +650,10 @@ export function ExtraPane(props: Props) {
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={props.busy}
-                  onClick={() => {
-                    props.onSelectCommit(commitMenu.commit.hash);
-                    setCommitMenu(null);
-                  }}
-                >
-                  查看改动
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
                   onClick={() => {
                     const hash = commitMenu.commit.hash;
                     setCommitMenu(null);
-                    void navigator.clipboard
-                      .writeText(hash)
+                    void writeTextExempt(hash)
                       .then(() => {
                         props.onNotice(`已复制哈希 ${hash.slice(0, 7)}`);
                       })
@@ -760,7 +751,7 @@ export function ExtraPane(props: Props) {
               <div className="history-detail-empty">
                 <strong>选择一条提交</strong>
                 <p className="muted small">
-                  左键查看改动文件；右键可拣选、还原、检出、重置
+                  左键打开改动；右键复制哈希 / 拣选 / 还原 / 检出 / 重置
                 </p>
               </div>
             )}
@@ -965,7 +956,7 @@ export function ExtraPane(props: Props) {
           featureAllowed={props.releaseAllowed !== false}
           onFeatureDenied={() => props.onFeatureDenied?.("release")}
           onConfigureRepo={props.onConfigureReleaseRepo}
-          progress={props.updateProgress}
+          progress={props.releaseProgress ?? null}
           locale={loc}
         />
       )}

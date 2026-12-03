@@ -3511,6 +3511,94 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
   flex: 1;
 }
 
+.release-manager {
+  position: relative;
+}
+
+.release-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background:
+    linear-gradient(
+      165deg,
+      color-mix(in srgb, var(--panel, #f4f7f2) 88%, #d7e4d6) 0%,
+      color-mix(in srgb, var(--bg, #e8efe6) 92%, #c9dcc8) 100%
+    );
+  backdrop-filter: blur(2px);
+  animation: release-loading-in 0.22s ease-out both;
+}
+
+.release-loading-card {
+  width: min(22rem, 100%);
+  padding: 1.15rem 1.2rem 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--line, #c9d6c6) 80%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel, #f7faf5) 94%, white);
+  box-shadow: 0 10px 28px rgba(40, 70, 48, 0.08);
+  text-align: center;
+}
+
+.release-loading-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: color-mix(in srgb, var(--text, #243528) 92%, #0f6b4c);
+}
+
+.release-loading-label {
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+  color: var(--muted, #6b7a6e);
+}
+
+.release-loading-progress {
+  margin-top: 0.95rem;
+  text-align: left;
+}
+
+.release-loading-progress-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--muted, #6b7a6e);
+}
+
+.release-loading-track {
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--line, #d5e0d2) 70%, transparent);
+}
+
+.release-loading-track > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent, #2f9b6a) 75%, #1f7a52),
+    color-mix(in srgb, var(--accent, #2f9b6a) 55%, #8fd6b2)
+  );
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent, #2f9b6a) 35%, transparent);
+  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes release-loading-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .wiki-layout {
   display: grid;
   grid-template-columns: 9.5rem minmax(0, 1fr);
@@ -4424,7 +4512,127 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
 
 .release-platform-toggle {
   display: inline-flex;
-  gap: 0.3rem;
+  align-items: center;
+  gap: 3px;
+  margin: 0 0.75rem 0.65rem;
+  padding: 3px;
+  width: fit-content;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-radius: 999px;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--control-bg) 78%, #fff) 0%,
+      color-mix(in srgb, var(--control-bg) 88%, var(--line)) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent),
+    0 1px 2px color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.release-platform-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 5.6rem;
+  margin: 0;
+  padding: 0.42rem 0.95rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.1s ease;
+}
+
+.release-platform-btn:hover:not(:disabled):not(.is-on) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel, #fff) 55%, transparent);
+}
+
+.release-platform-btn.is-on {
+  color: color-mix(in srgb, var(--accent) 72%, var(--text));
+  background: color-mix(in srgb, var(--panel, #fff) 92%, var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--text) 8%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.release-platform-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.release-platform-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.release-platform-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+  opacity: 0.55;
+  transition: opacity 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.release-platform-btn.is-on .release-platform-dot {
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.release-platform-dot.is-github {
+  background: #24292f;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #24292f 18%, transparent);
+}
+
+.release-platform-dot.is-gitee {
+  background: #c71d23;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #c71d23 18%, transparent);
+}
+
+.release-platform-btn.is-on .release-platform-dot.is-github {
+  box-shadow: 0 0 0 3px color-mix(in srgb, #24292f 12%, transparent);
+}
+
+.release-platform-btn.is-on .release-platform-dot.is-gitee {
+  box-shadow: 0 0 0 3px color-mix(in srgb, #c71d23 14%, transparent);
+}
+
+/* Wiki / Overview still use pane-btn inside the same track */
+.release-platform-toggle > .pane-btn {
+  min-width: 5.2rem;
+  border-radius: 999px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.release-platform-toggle > .pane-btn.pane-btn--ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--panel, #fff) 55%, transparent);
+}
+
+.release-platform-toggle > .pane-btn.is-on,
+.release-platform-toggle > .pane-btn.pane-btn--ghost.is-on {
+  color: color-mix(in srgb, var(--accent) 72%, var(--text));
+  background: color-mix(in srgb, var(--panel, #fff) 92%, var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--text) 8%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .release-bar {
@@ -4607,17 +4815,127 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
   white-space: nowrap;
 }
 
+.release-notes-block {
+  margin: 0 0.75rem 0.55rem;
+}
+
+.release-notes-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
+
+.release-notes-ctx-menu {
+  max-height: min(420px, calc(100vh - 16px));
+  overflow-y: auto;
+}
+
 .release-notes-input {
   display: block;
-  width: calc(100% - 1.5rem);
-  margin: 0 0.75rem 0.55rem;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 0.4rem 0.55rem;
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
   background: var(--control-bg);
   color: var(--text);
   font: inherit;
+  line-height: 1.5;
   resize: vertical;
+  min-height: 12rem;
+}
+
+.live-md-vditor {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--control-bg);
+}
+
+.live-md-vditor.is-disabled {
+  opacity: 0.65;
+}
+
+.live-md-vditor-host {
+  min-height: 220px;
+}
+
+.live-md-loading {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.65rem;
+  pointer-events: none;
+}
+
+.live-md-vditor .vditor {
+  border: none !important;
+  background: transparent !important;
+}
+
+.live-md-vditor .vditor-toolbar {
+  display: none !important;
+}
+
+.live-md-vditor .vditor-ir {
+  background: transparent !important;
+  color: var(--text) !important;
+  font: inherit !important;
+  padding: 0.55rem 0.7rem !important;
+  max-height: 22rem;
+  overflow: auto;
+}
+
+.live-md-vditor .vditor-reset {
+  color: var(--text) !important;
+  font: inherit !important;
+  background: transparent !important;
+}
+
+.live-md-vditor .vditor-ir pre.vditor-reset {
+  margin: 0;
+  background: transparent !important;
+}
+
+.live-md-vditor .vditor-ir__node--hidden .vditor-ir__marker {
+  display: none;
+}
+
+.wiki-preview-html table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.45rem 0;
+  font-size: 0.92em;
+}
+
+.wiki-preview-html th,
+.wiki-preview-html td {
+  border: 1px solid var(--line);
+  padding: 0.28rem 0.45rem;
+  text-align: left;
+}
+
+.wiki-preview-html th {
+  background: color-mix(in srgb, var(--muted, #888) 10%, transparent);
+}
+
+.wiki-preview-html blockquote {
+  margin: 0.4rem 0;
+  padding: 0.15rem 0.65rem;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: color-mix(in srgb, var(--text) 82%, transparent);
+}
+
+.wiki-preview-html del {
+  opacity: 0.75;
+}
+
+.wiki-preview-html hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 0.65rem 0;
 }
 
 .release-chart {

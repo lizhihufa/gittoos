@@ -20,6 +20,9 @@ export default defineConfig(() => ({
     // Packager bumps package.json before build; About UI reads this.
     __APP_VERSION__: JSON.stringify(pkgVersion),
   },
+  optimizeDeps: {
+    include: ["vditor"],
+  },
   server: {
     port: 1420,
     strictPort: true,

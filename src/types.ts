@@ -245,6 +245,12 @@ export interface PublishResult {
   assetName: string;
 }
 
+export interface UpsertReleaseNotesResult {
+  tagName: string;
+  htmlUrl: string;
+  created: boolean;
+}
+
 export interface HostingRepo {
   provider: string;
   name: string;

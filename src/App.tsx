@@ -311,6 +311,10 @@ export default function App() {
     percent: number;
     label: string;
   } | null>(null);
+  const [releaseProgress, setReleaseProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
   const [wikiProgress, setWikiProgress] = useState<{
     percent: number;
     label: string;
@@ -441,6 +445,21 @@ export default function App() {
       "update-progress",
       (event) => {
         setUpdateProgress({
+          percent: Math.max(0, Math.min(100, event.payload.percent)),
+          label: event.payload.label,
+        });
+      },
+    );
+    return () => {
+      void unlisten.then((f) => f());
+    };
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listen<{ percent: number; label: string }>(
+      "release-progress",
+      (event) => {
+        setReleaseProgress({
           percent: Math.max(0, Math.min(100, event.payload.percent)),
           label: event.payload.label,
         });
@@ -1418,7 +1437,7 @@ export default function App() {
     }
     // Gitee → GitHub：先推 Gitee，再触发 reverse workflow 从 Gitee 拉回 GitHub
     if (useActions && mirrorDirection === "gitee-to-github") {
-      void runAction(async () => {
+    void runAction(async () => {
         const status = await api.getActionsMirrorStatus(repoPath);
         if (!status.reverseWorkflowExists) {
           throw new Error(
@@ -4040,10 +4059,10 @@ export default function App() {
 
             <div className="settings-pane">
               {settingsPage === "appearance" && (
-                <section className="settings-section">
+          <section className="settings-section">
                   <div className="settings-pane-intro">
                     <h4>外观</h4>
-                    <p className="muted small">
+            <p className="muted small">
                       主题决定气质与特效，配色决定色板，背景单独设置加载页与终端。
                     </p>
                   </div>
@@ -4061,9 +4080,9 @@ export default function App() {
                       {THEME_STYLES.map((style) => {
                         const active = prefs.themeStyle === style.id;
                         return (
-                          <button
+              <button
                             key={style.id}
-                            type="button"
+                type="button"
                             role="option"
                             aria-selected={active}
                             className={`theme-style-card${active ? " is-active" : ""}`}
@@ -4110,7 +4129,7 @@ export default function App() {
                             </span>
                             <strong>{style.label}</strong>
                             <span className="muted small">{style.blurb}</span>
-                          </button>
+              </button>
                         );
                       })}
                     </div>
@@ -4130,9 +4149,9 @@ export default function App() {
                       {getThemeStyle(prefs.themeStyle).palettes.map((p) => {
                         const active = prefs.themePalette === p.id;
                         return (
-                          <button
+              <button
                             key={p.id}
-                            type="button"
+                type="button"
                             role="option"
                             aria-selected={active}
                             className={`theme-palette-card${active ? " is-active" : ""}`}
@@ -4174,8 +4193,8 @@ export default function App() {
                           <strong>自定义</strong>
                           <em>自由调色</em>
                         </span>
-                      </button>
-                    </div>
+              </button>
+            </div>
                     {prefs.themePalette === "custom" && (
                       <div className="theme-custom-studio">
                         <div
@@ -4258,41 +4277,41 @@ export default function App() {
                               className="theme-custom-swatch-disc"
                               style={{ background: prefs.customAccent }}
                             >
-                              <input
+            <input
                                 type="color"
                                 value={prefs.customAccent}
-                                onChange={(e) =>
+              onChange={(e) =>
                                   updatePrefs({
                                     customAccent: e.target.value,
                                   })
-                                }
+              }
                                 aria-label="强调色"
-                              />
+            />
                             </span>
                             <span className="theme-custom-swatch-meta">
                               <strong>强调色</strong>
                               <em>{prefs.customAccent}</em>
                             </span>
-                          </label>
+          </label>
                           <label className="theme-custom-swatch">
                             <span
                               className="theme-custom-swatch-disc is-bg"
                               style={{ background: prefs.customBg }}
                             >
-                              <input
+            <input
                                 type="color"
                                 value={prefs.customBg}
-                                onChange={(e) =>
+              onChange={(e) =>
                                   updatePrefs({ customBg: e.target.value })
-                                }
+              }
                                 aria-label="背景色"
-                              />
+            />
                             </span>
                             <span className="theme-custom-swatch-meta">
                               <strong>背景色</strong>
                               <em>{prefs.customBg}</em>
                             </span>
-                          </label>
+          </label>
                         </div>
 
                         <div className="theme-custom-presets" aria-label="快捷色">
@@ -7100,7 +7119,10 @@ export default function App() {
           updateBusy={updateBusy}
           onUpdateBusy={(busy) => {
             setUpdateBusy(busy);
-            if (!busy) setWikiProgress(null);
+            if (!busy) {
+              setWikiProgress(null);
+              setReleaseProgress(null);
+            }
           }}
           wikiProgress={wikiProgress}
           onNotice={setNotice}
@@ -7118,6 +7140,7 @@ export default function App() {
           }}
           onConfigureReleaseRepo={() => openSettings("behavior")}
           updateProgress={updateProgress}
+          releaseProgress={releaseProgress}
           onRunCommand={(line) => {
             if (busyRef.current) return;
             setTerminal((prev) => `${prev}$ ${line}\n`);

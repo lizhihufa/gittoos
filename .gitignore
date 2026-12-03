@@ -48,3 +48,6 @@ wiki/
 
 # Qingzhi: nested GitHub/Gitee wiki checkout
 .wiki/
+
+# Vditor static assets (copied from node_modules on postinstall)
+public/vditor/

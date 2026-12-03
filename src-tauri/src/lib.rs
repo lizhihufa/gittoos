@@ -2242,6 +2242,42 @@ async fn publish_gitee_release(
 }
 
 #[tauri::command]
+async fn upsert_github_release_notes(
+    app: AppHandle,
+    tag: String,
+    title: Option<String>,
+    notes: Option<String>,
+    owner: Option<String>,
+    repo: Option<String>,
+    release_id: Option<u64>,
+) -> Result<update::UpsertReleaseNotesResult, String> {
+    permissions::require(&app, "release")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        update::upsert_github_release_notes(&tag, title, notes, owner, repo, release_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn upsert_gitee_release_notes(
+    app: AppHandle,
+    tag: String,
+    title: Option<String>,
+    notes: Option<String>,
+    owner: Option<String>,
+    repo: Option<String>,
+    release_id: Option<u64>,
+) -> Result<update::UpsertReleaseNotesResult, String> {
+    permissions::require(&app, "release")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        update::upsert_gitee_release_notes(&tag, title, notes, owner, repo, release_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn list_gitee_releases(
     app: AppHandle,
     owner: Option<String>,
@@ -2588,10 +2624,12 @@ pub fn run() {
             list_github_releases,
             delete_github_release_asset,
             delete_github_release,
+            upsert_github_release_notes,
             publish_gitee_release,
             list_gitee_releases,
             delete_gitee_release_asset,
             delete_gitee_release,
+            upsert_gitee_release_notes,
             wiki_status,
             wiki_list_pages,
             wiki_read_page,

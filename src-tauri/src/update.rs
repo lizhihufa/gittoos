@@ -23,16 +23,36 @@ pub fn init_update_handle(app: AppHandle) {
     set_app_handle(app);
 }
 
-fn emit_progress(percent: u32, label: &str) {
+#[derive(Clone, Copy)]
+enum ProgressChannel {
+    /// App self-update download / install.
+    Update,
+    /// Publishing or editing GitHub/Gitee Releases (must not drive the update banner).
+    Release,
+}
+
+fn emit_channel_progress(channel: ProgressChannel, percent: u32, label: &str) {
     if let Some(app) = APP.get() {
+        let event = match channel {
+            ProgressChannel::Update => "update-progress",
+            ProgressChannel::Release => "release-progress",
+        };
         let _ = app.emit(
-            "update-progress",
+            event,
             UpdateProgressEvent {
                 percent: percent.min(100),
                 label: label.to_string(),
             },
         );
     }
+}
+
+fn emit_update_progress(percent: u32, label: &str) {
+    emit_channel_progress(ProgressChannel::Update, percent, label);
+}
+
+fn emit_release_progress(percent: u32, label: &str) {
+    emit_channel_progress(ProgressChannel::Release, percent, label);
 }
 
 /// Streams bytes while emitting upload/download progress.
@@ -46,10 +66,18 @@ struct ProgressReader<R> {
     pct_from: u32,
     pct_to: u32,
     label_prefix: String,
+    channel: ProgressChannel,
 }
 
 impl<R: Read> ProgressReader<R> {
-    fn new(inner: R, total: u64, pct_from: u32, pct_to: u32, label_prefix: impl Into<String>) -> Self {
+    fn new(
+        inner: R,
+        total: u64,
+        pct_from: u32,
+        pct_to: u32,
+        label_prefix: impl Into<String>,
+        channel: ProgressChannel,
+    ) -> Self {
         Self {
             inner,
             total,
@@ -59,6 +87,7 @@ impl<R: Read> ProgressReader<R> {
             pct_from,
             pct_to: pct_to.max(pct_from),
             label_prefix: label_prefix.into(),
+            channel,
         }
     }
 
@@ -89,7 +118,7 @@ impl<R: Read> ProgressReader<R> {
         } else {
             format!("{} {}", self.label_prefix, format_bytes(self.done))
         };
-        emit_progress(pct.min(self.pct_to), &label);
+        emit_channel_progress(self.channel, pct.min(self.pct_to), &label);
     }
 }
 
@@ -136,6 +165,26 @@ pub struct PublishResult {
     pub tag_name: String,
     pub html_url: String,
     pub asset_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpsertReleaseNotesResult {
+    pub tag_name: String,
+    pub html_url: String,
+    pub created: bool,
+}
+
+fn normalize_release_tag(tag: &str) -> Result<String, String> {
+    let tag = tag.trim();
+    if tag.is_empty() {
+        return Err("请填写版本 Tag（例如 v1.6.9）".to_string());
+    }
+    Ok(if tag.starts_with('v') || tag.starts_with('V') {
+        tag.to_string()
+    } else {
+        format!("v{tag}")
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -327,7 +376,7 @@ pub fn download_update(asset_url: &str, asset_name: &str) -> Result<String, Stri
         let _ = std::fs::remove_file(&dest);
     }
 
-    emit_progress(1, "开始下载…");
+    emit_update_progress(1, "开始下载…");
     let agent = http_agent(600);
     let resp = agent
         .get(asset_url)
@@ -345,7 +394,7 @@ pub fn download_update(asset_url: &str, asset_name: &str) -> Result<String, Stri
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
 
-    let mut reader = ProgressReader::new(resp.into_reader(), total, 2, 99, "下载中");
+    let mut reader = ProgressReader::new(resp.into_reader(), total, 2, 99, "下载中", ProgressChannel::Update);
     let mut file = File::create(&dest).map_err(|e| format!("无法写入下载文件：{e}"))?;
     let mut buf = [0u8; 64 * 1024];
 
@@ -360,7 +409,7 @@ pub fn download_update(asset_url: &str, asset_name: &str) -> Result<String, Stri
             .map_err(|e| format!("写入失败：{e}"))?;
     }
     file.flush().ok();
-    emit_progress(100, "下载完成");
+    emit_update_progress(100, "下载完成");
     Ok(dest.display().to_string())
 }
 
@@ -549,7 +598,7 @@ pub fn publish_github_release(
         .map_err(|e| format!("读取文件大小失败：{e}"))?
         .len();
 
-    emit_progress(5, "检查 GitHub Release…");
+    emit_release_progress(5, "检查 GitHub Release…");
     let release = ensure_release(
         &owner,
         &repo,
@@ -564,13 +613,13 @@ pub fn publish_github_release(
         .ok_or_else(|| "Release 缺少 id".to_string())?;
 
     // Delete existing asset with same name if re-uploading.
-    emit_progress(15, "准备上传…");
+    emit_release_progress(15, "准备上传…");
     delete_asset_if_exists(&owner, &repo, &token, release_id, &file_name)?;
 
-    emit_progress(20, &format!("上传 {}（{}）…", file_name, format_bytes(file_len)));
+    emit_release_progress(20, &format!("上传 {}（{}）…", file_name, format_bytes(file_len)));
     upload_asset(&owner, &repo, &token, release_id, &path, &file_name, file_len)?;
 
-    emit_progress(100, "发布完成");
+    emit_release_progress(100, "发布完成");
     Ok(PublishResult {
         tag_name: tag_name.clone(),
         html_url: release.html_url,
@@ -684,7 +733,7 @@ fn upload_asset(
         "https://uploads.github.com/repos/{owner}/{repo}/releases/{release_id}/assets?name={encoded}"
     );
     let file = File::open(path).map_err(|e| format!("打开安装包失败：{e}"))?;
-    let reader = ProgressReader::new(file, file_len, 20, 95, "上传中");
+    let reader = ProgressReader::new(file, file_len, 20, 95, "上传中", ProgressChannel::Release);
     // ureq sends the reader; for large files this streams.
     let agent = http_agent(1800);
     let resp = agent
@@ -705,7 +754,7 @@ fn upload_asset(
             text.chars().take(240).collect::<String>()
         ));
     }
-    emit_progress(98, "上传完成，确认中…");
+    emit_release_progress(98, "上传完成，确认中…");
     Ok(())
 }
 
@@ -771,9 +820,65 @@ fn gitee_get_json(url: &str, token: Option<&str>) -> Result<String, String> {
     Ok(body)
 }
 
+/// Gitee quirk: missing release-by-tag often returns HTTP 200 + JSON `null` (not 404).
+fn gitee_get_release_by_tag(
+    owner: &str,
+    repo: &str,
+    token: &str,
+    tag: &str,
+) -> Result<Option<GiteeRelease>, String> {
+    let get_url = format!("https://gitee.com/api/v5/repos/{owner}/{repo}/releases/tags/{tag}");
+    match gitee_get_json(&get_url, Some(token)) {
+        Ok(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() || trimmed == "null" {
+                return Ok(None);
+            }
+            match serde_json::from_str::<GiteeRelease>(trimmed) {
+                Ok(rel) if rel.id.is_some() => Ok(Some(rel)),
+                Ok(_) => Ok(None),
+                Err(e) => Err(format!(
+                    "解析 Gitee Release 失败：{e}；响应：{}",
+                    trimmed.chars().take(160).collect::<String>()
+                )),
+            }
+        }
+        Err(e) if e.contains("HTTP 404") => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Gitee requires non-empty `body` on create/PATCH (empty → HTTP 400).
+fn gitee_nonempty_body(notes: &str, fallback: &str) -> String {
+    let t = notes.trim();
+    if !t.is_empty() {
+        return t.to_string();
+    }
+    let f = fallback.trim();
+    if !f.is_empty() {
+        return f.to_string();
+    }
+    "-".to_string()
+}
+
+fn deserialize_opt_u64<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(match v {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::Number(n)) => n.as_u64().or_else(|| n.as_i64().map(|i| i as u64)),
+        Some(serde_json::Value::String(s)) => s.trim().parse().ok(),
+        Some(_) => None,
+    })
+}
+
 #[derive(Deserialize)]
 struct GiteeRelease {
+    #[serde(default, deserialize_with = "deserialize_opt_u64")]
     id: Option<u64>,
+    #[serde(default)]
     tag_name: String,
     #[serde(default)]
     name: Option<String>,
@@ -894,14 +999,19 @@ pub fn delete_gitee_release_asset(
     let url = format!(
         "https://gitee.com/api/v5/repos/{owner}/{repo}/releases/{release_id}/attach_files/{asset_id}?access_token={token}"
     );
-    let resp = agent
-        .delete(&url)
-        .set("User-Agent", "qingzhi")
-        .call()
-        .map_err(|e| format!("删除 Gitee 附件失败：{e}"))?;
-    let status = resp.status();
+    let (status, text) = match agent.delete(&url).set("User-Agent", "qingzhi").call() {
+        Ok(resp) => {
+            let status = resp.status();
+            let text = resp.into_string().unwrap_or_default();
+            (status, text)
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            (code, text)
+        }
+        Err(e) => return Err(format!("删除 Gitee 附件失败：{e}")),
+    };
     if status != 204 && !(200..300).contains(&status) {
-        let text = resp.into_string().unwrap_or_default();
         return Err(format!(
             "删除 Gitee 附件失败 HTTP {status}：{}",
             text.chars().take(200).collect::<String>()
@@ -921,20 +1031,212 @@ pub fn delete_gitee_release(
     let url = format!(
         "https://gitee.com/api/v5/repos/{owner}/{repo}/releases/{release_id}?access_token={token}"
     );
-    let resp = agent
-        .delete(&url)
-        .set("User-Agent", "qingzhi")
-        .call()
-        .map_err(|e| format!("删除 Gitee Release 失败：{e}"))?;
-    let status = resp.status();
+    // ureq yields Err(Status) for non-2xx — capture body instead of losing it.
+    let (status, text) = match agent.delete(&url).set("User-Agent", "qingzhi").call() {
+        Ok(resp) => {
+            let status = resp.status();
+            let text = resp.into_string().unwrap_or_default();
+            (status, text)
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            (code, text)
+        }
+        Err(e) => return Err(format!("删除 Gitee Release 失败：{e}")),
+    };
     if status != 204 && !(200..300).contains(&status) {
-        let text = resp.into_string().unwrap_or_default();
         return Err(format!(
             "删除 Gitee Release 失败 HTTP {status}：{}",
             text.chars().take(200).collect::<String>()
         ));
     }
     Ok(())
+}
+
+fn gitee_default_branch(owner: &str, repo: &str, token: &str) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct RepoInfo {
+        #[serde(default)]
+        default_branch: Option<String>,
+    }
+    let url = format!("https://gitee.com/api/v5/repos/{owner}/{repo}");
+    let text = gitee_get_json(&url, Some(token)).map_err(|e| {
+        if e.contains("HTTP 404") {
+            format!(
+                "Gitee 上找不到仓库 {owner}/{repo}。请确认已在 Gitee 创建该仓库，且当前登录账号有写权限。"
+            )
+        } else if e.contains("HTTP 401") || e.contains("HTTP 403") {
+            format!("没有访问 Gitee 仓库 {owner}/{repo} 的权限，请重新登录 Gitee 或检查 Token 权限。")
+        } else {
+            e
+        }
+    })?;
+    let info: RepoInfo =
+        serde_json::from_str(&text).map_err(|e| format!("解析 Gitee 仓库信息失败：{e}"))?;
+    Ok(info
+        .default_branch
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "master".to_string()))
+}
+
+/// If the git tag already exists on Gitee, return its commit SHA (best target_commitish).
+fn gitee_existing_tag_sha(owner: &str, repo: &str, token: &str, tag: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct TagCommit {
+        #[serde(default)]
+        sha: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct TagItem {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        commit: Option<TagCommit>,
+    }
+    let url = format!("https://gitee.com/api/v5/repos/{owner}/{repo}/tags?page=1&per_page=100");
+    let text = gitee_get_json(&url, Some(token)).ok()?;
+    let tags: Vec<TagItem> = serde_json::from_str(&text).ok()?;
+    tags.into_iter().find_map(|t| {
+        if t.name == tag {
+            t.commit.and_then(|c| c.sha).filter(|s| !s.is_empty())
+        } else {
+            None
+        }
+    })
+}
+
+fn gitee_send_json(
+    method: &str,
+    url: &str,
+    token: &str,
+    payload: serde_json::Value,
+) -> Result<(u16, String), String> {
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let full = format!("{url}{sep}access_token={token}");
+    let agent = http_agent(60);
+    let req = agent
+        .request(method, &full)
+        .set("User-Agent", "qingzhi")
+        .set("Content-Type", "application/json;charset=UTF-8");
+    match req.send_json(payload) {
+        Ok(resp) => {
+            let status = resp.status();
+            let text = resp.into_string().unwrap_or_default();
+            Ok((status, text))
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            Ok((code, text))
+        }
+        Err(e) => Err(format!("请求 Gitee 失败：{e}")),
+    }
+}
+
+/// Gitee create/update Release is most reliable as x-www-form-urlencoded (not JSON).
+fn gitee_send_form(
+    method: &str,
+    url: &str,
+    fields: &[(&str, &str)],
+) -> Result<(u16, String), String> {
+    let body = fields
+        .iter()
+        .map(|(k, v)| format!("{}={}", urlencoding_simple(k), urlencoding_simple(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let agent = http_agent(60);
+    let req = agent
+        .request(method, url)
+        .set("User-Agent", "qingzhi")
+        .set("Content-Type", "application/x-www-form-urlencoded");
+    match req.send_string(&body) {
+        Ok(resp) => {
+            let status = resp.status();
+            let text = resp.into_string().unwrap_or_default();
+            Ok((status, text))
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            Ok((code, text))
+        }
+        Err(e) => Err(format!("请求 Gitee 失败：{e}")),
+    }
+}
+
+fn gitee_parse_release_response(text: &str, tag: &str, token: &str, owner: &str, repo: &str) -> Result<GiteeRelease, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return Err("Gitee 创建 Release 返回空响应".into());
+    }
+    let created: GiteeRelease = serde_json::from_str(trimmed).map_err(|e| {
+        format!(
+            "解析 Gitee Release 失败：{e}；响应：{}",
+            trimmed.chars().take(200).collect::<String>()
+        )
+    })?;
+    if created.id.is_some() {
+        return Ok(created);
+    }
+    if let Ok(Some(rel)) = gitee_get_release_by_tag(owner, repo, token, tag) {
+        return Ok(rel);
+    }
+    Err(format!(
+        "Gitee 返回了 Release 但缺少 id，可能未真正创建。响应：{}",
+        trimmed.chars().take(200).collect::<String>()
+    ))
+}
+
+fn gitee_create_release_on(
+    owner: &str,
+    repo: &str,
+    token: &str,
+    tag: &str,
+    name: &str,
+    body: &str,
+    target_commitish: &str,
+) -> Result<GiteeRelease, String> {
+    let url = format!("https://gitee.com/api/v5/repos/{owner}/{repo}/releases");
+    let body = gitee_nonempty_body(body, name);
+    let name = if name.trim().is_empty() { tag } else { name };
+    // 1) form-urlencoded — matches working community scripts / gitee-cli-rs
+    let (status, text) = gitee_send_form(
+        "POST",
+        &url,
+        &[
+            ("access_token", token),
+            ("tag_name", tag),
+            ("name", name),
+            ("body", body.as_str()),
+            ("target_commitish", target_commitish),
+            ("prerelease", "false"),
+        ],
+    )?;
+    if (200..300).contains(&status) {
+        return gitee_parse_release_response(&text, tag, token, owner, repo);
+    }
+    let form_err = format!(
+        "form HTTP {status}（target={target_commitish}）：{}",
+        text.chars().take(220).collect::<String>()
+    );
+
+    // 2) JSON + query token fallback
+    let payload = serde_json::json!({
+        "tag_name": tag,
+        "name": name,
+        "body": body,
+        "target_commitish": target_commitish,
+        "prerelease": false,
+        "access_token": token,
+    });
+    let (status2, text2) = gitee_send_json("POST", &url, token, payload)?;
+    if (200..300).contains(&status2) {
+        return gitee_parse_release_response(&text2, tag, token, owner, repo);
+    }
+
+    Err(format!(
+        "创建 Gitee Release 失败。{form_err}；json HTTP {status2}：{}",
+        text2.chars().take(180).collect::<String>()
+    ))
 }
 
 fn gitee_ensure_release(
@@ -945,71 +1247,48 @@ fn gitee_ensure_release(
     name: &str,
     body: &str,
 ) -> Result<GiteeRelease, String> {
-    let get_url = format!(
-        "https://gitee.com/api/v5/repos/{owner}/{repo}/releases/tags/{tag}"
-    );
-    match gitee_get_json(&get_url, Some(token)) {
-        Ok(text) => {
-            return serde_json::from_str(&text)
-                .map_err(|e| format!("解析已有 Gitee Release 失败：{e}"));
-        }
-        Err(e) if e.contains("HTTP 404") => {}
-        Err(e) => return Err(e),
+    if let Some(existing) = gitee_get_release_by_tag(owner, repo, token, tag)? {
+        return Ok(existing);
     }
 
-    let agent = http_agent(60);
-    let payload = serde_json::json!({
-        "access_token": token,
-        "tag_name": tag,
-        "name": name,
-        "body": body,
-        "target_commitish": "master",
-    });
-    let resp = agent
-        .post(&format!(
-            "https://gitee.com/api/v5/repos/{owner}/{repo}/releases"
-        ))
-        .set("User-Agent", "qingzhi")
-        .set("Content-Type", "application/json")
-        .send_json(payload)
-        .map_err(|e| format!("创建 Gitee Release 失败：{e}"))?;
-    let status = resp.status();
-    let text = resp.into_string().unwrap_or_default();
-    if !(200..300).contains(&status) {
-        // Retry with main if master rejected
-        if text.contains("target_commitish") || text.contains("master") {
-            let payload2 = serde_json::json!({
-                "access_token": token,
-                "tag_name": tag,
-                "name": name,
-                "body": body,
-                "target_commitish": "main",
-            });
-            let resp2 = agent
-                .post(&format!(
-                    "https://gitee.com/api/v5/repos/{owner}/{repo}/releases"
-                ))
-                .set("User-Agent", "qingzhi")
-                .set("Content-Type", "application/json")
-                .send_json(payload2)
-                .map_err(|e| format!("创建 Gitee Release 失败：{e}"))?;
-            let status2 = resp2.status();
-            let text2 = resp2.into_string().unwrap_or_default();
-            if !(200..300).contains(&status2) {
-                return Err(format!(
-                    "创建 Gitee Release 失败 HTTP {status2}：{}",
-                    text2.chars().take(240).collect::<String>()
-                ));
-            }
-            return serde_json::from_str(&text2)
-                .map_err(|e| format!("解析新建 Gitee Release 失败：{e}"));
-        }
-        return Err(format!(
-            "创建 Gitee Release 失败 HTTP {status}：{}",
-            text.chars().take(240).collect::<String>()
-        ));
+    let body = gitee_nonempty_body(body, name);
+    let default_branch = gitee_default_branch(owner, repo, token)?;
+    // Prefer existing git tag's commit (repo already has 标签) — avoids branch mismatch.
+    let mut candidates: Vec<String> = Vec::new();
+    if let Some(sha) = gitee_existing_tag_sha(owner, repo, token, tag) {
+        candidates.push(sha);
     }
-    serde_json::from_str(&text).map_err(|e| format!("解析新建 Gitee Release 失败：{e}"))
+    candidates.push(default_branch.clone());
+    for fallback in ["main", "master"] {
+        if !candidates.iter().any(|c| c == fallback) {
+            candidates.push(fallback.to_string());
+        }
+    }
+
+    let mut errors: Vec<String> = Vec::new();
+    for target in &candidates {
+        match gitee_create_release_on(owner, repo, token, tag, name, &body, target) {
+            Ok(rel) => return Ok(rel),
+            Err(e) => {
+                // Tag already bound to a release — re-fetch.
+                if e.contains("已存在")
+                    || e.to_lowercase().contains("already")
+                    || e.contains("422")
+                {
+                    if let Ok(Some(rel)) = gitee_get_release_by_tag(owner, repo, token, tag) {
+                        return Ok(rel);
+                    }
+                }
+                errors.push(e);
+            }
+        }
+    }
+
+    Err(format!(
+        "{}\n已尝试 target：{}。请确认 Gitee 登录账号对 {owner}/{repo} 有写权限（OAuth 需 projects 权限）。",
+        errors.first().cloned().unwrap_or_else(|| "创建失败".into()),
+        candidates.join(", ")
+    ))
 }
 
 fn gitee_delete_asset_if_exists(
@@ -1046,7 +1325,7 @@ fn gitee_upload_attach(
         .map(|m| m.len())
         .unwrap_or(0);
     let file = File::open(path).map_err(|e| format!("读取上传文件失败：{e}"))?;
-    let mut reader = ProgressReader::new(file, file_len, 20, 55, "读取安装包");
+    let mut reader = ProgressReader::new(file, file_len, 20, 55, "读取安装包", ProgressChannel::Release);
     let mut file_bytes = Vec::with_capacity(file_len as usize);
     reader
         .read_to_end(&mut file_bytes)
@@ -1080,7 +1359,7 @@ fn gitee_upload_attach(
     body.extend_from_slice(b"\r\n");
     body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
 
-    emit_progress(60, &format!("上传到 Gitee（{}）…", format_bytes(file_len)));
+    emit_release_progress(60, &format!("上传到 Gitee（{}）…", format_bytes(file_len)));
     let url = format!(
         "https://gitee.com/api/v5/repos/{owner}/{repo}/releases/{release_id}/attach_files"
     );
@@ -1102,7 +1381,7 @@ fn gitee_upload_attach(
             text.chars().take(240).collect::<String>()
         ));
     }
-    emit_progress(98, "上传完成，确认中…");
+    emit_release_progress(98, "上传完成，确认中…");
     Ok(())
 }
 
@@ -1140,7 +1419,7 @@ pub fn publish_gitee_release(
         .map_err(|e| format!("读取文件大小失败：{e}"))?
         .len();
 
-    emit_progress(5, "检查 Gitee Release…");
+    emit_release_progress(5, "检查 Gitee Release…");
     let release = gitee_ensure_release(
         &owner,
         &repo,
@@ -1153,10 +1432,10 @@ pub fn publish_gitee_release(
         .id
         .ok_or_else(|| "Gitee Release 缺少 id".to_string())?;
 
-    emit_progress(15, "准备上传…");
+    emit_release_progress(15, "准备上传…");
     gitee_delete_asset_if_exists(&owner, &repo, &token, release_id, &file_name)?;
 
-    emit_progress(
+    emit_release_progress(
         20,
         &format!("上传到 Gitee {}（{}）…", file_name, format_bytes(file_len)),
     );
@@ -1165,10 +1444,235 @@ pub fn publish_gitee_release(
     let html_url = release.html_url.unwrap_or_else(|| {
         format!("https://gitee.com/{owner}/{repo}/releases")
     });
-    emit_progress(100, "发布完成");
+    emit_release_progress(100, "发布完成");
     Ok(PublishResult {
         tag_name,
         html_url,
         asset_name: file_name,
     })
+}
+
+fn github_patch_release_notes(
+    owner: &str,
+    repo: &str,
+    token: &str,
+    release_id: u64,
+    name: &str,
+    body: &str,
+) -> Result<GhRelease, String> {
+    let agent = http_agent(60);
+    let payload = serde_json::json!({
+        "name": name,
+        "body": body,
+    });
+    let resp = agent
+        .request(
+            "PATCH",
+            &format!("https://api.github.com/repos/{owner}/{repo}/releases/{release_id}"),
+        )
+        .set("Accept", "application/vnd.github+json")
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("User-Agent", "qingzhi")
+        .set("X-GitHub-Api-Version", "2022-11-28")
+        .send_json(payload)
+        .map_err(|e| format!("更新 Release 说明失败：{e}"))?;
+    let status = resp.status();
+    let text = resp.into_string().unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err(format!(
+            "更新 Release 说明失败 HTTP {status}：{}",
+            text.chars().take(240).collect::<String>()
+        ));
+    }
+    serde_json::from_str(&text).map_err(|e| format!("解析更新后的 Release 失败：{e}"))
+}
+
+/// Create or update a GitHub Release description (Markdown body) without uploading assets.
+/// Prefer `release_id` when updating an already-known Release (avoids accidental creates).
+pub fn upsert_github_release_notes(
+    tag: &str,
+    title: Option<String>,
+    notes: Option<String>,
+    owner: Option<String>,
+    repo: Option<String>,
+    release_id: Option<u64>,
+) -> Result<UpsertReleaseNotesResult, String> {
+    let token = require_github_token()?;
+    let (owner, repo) = owner_repo(owner, repo)?;
+    let tag_name = normalize_release_tag(tag)?;
+    let name = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(tag_name.as_str())
+        .to_string();
+    let body = notes.unwrap_or_default();
+
+    emit_release_progress(10, "检查 GitHub Release…");
+
+    // Explicit update-by-id path (selected Release in UI).
+    if let Some(id) = release_id.filter(|v| *v > 0) {
+        emit_release_progress(45, "更新 Release 说明…");
+        let updated = github_patch_release_notes(&owner, &repo, &token, id, &name, &body)?;
+        emit_release_progress(100, "说明已更新");
+        return Ok(UpsertReleaseNotesResult {
+            tag_name: if updated.tag_name.is_empty() {
+                tag_name
+            } else {
+                updated.tag_name
+            },
+            html_url: updated.html_url,
+            created: false,
+        });
+    }
+
+    let get_url =
+        format!("https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag_name}");
+    match github_get_json(&get_url, Some(&token)) {
+        Ok(text) => {
+            let existing: GhRelease = serde_json::from_str(&text)
+                .map_err(|e| format!("解析已有 Release 失败：{e}"))?;
+            let release_id = existing
+                .id
+                .ok_or_else(|| "Release 缺少 id".to_string())?;
+            emit_release_progress(45, "更新 Release 说明…");
+            let updated =
+                github_patch_release_notes(&owner, &repo, &token, release_id, &name, &body)?;
+            emit_release_progress(100, "说明已更新");
+            Ok(UpsertReleaseNotesResult {
+                tag_name,
+                html_url: if updated.html_url.is_empty() {
+                    existing.html_url
+                } else {
+                    updated.html_url
+                },
+                created: false,
+            })
+        }
+        Err(e) if e.contains("HTTP 404") || e.contains("status code 404") => {
+            emit_release_progress(40, "创建 Release（仅说明）…");
+            let created = ensure_release(&owner, &repo, &token, &tag_name, &name, &body)?;
+            emit_release_progress(100, "Release 已创建");
+            Ok(UpsertReleaseNotesResult {
+                tag_name,
+                html_url: created.html_url,
+                created: true,
+            })
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn gitee_patch_release_notes(
+    owner: &str,
+    repo: &str,
+    token: &str,
+    release_id: u64,
+    tag_name: &str,
+    name: &str,
+    body: &str,
+) -> Result<GiteeRelease, String> {
+    let url = format!("https://gitee.com/api/v5/repos/{owner}/{repo}/releases/{release_id}");
+    // PATCH requires tag_name + name + body every time (Gitee swagger quirk).
+    let (status, text) = gitee_send_form(
+        "PATCH",
+        &url,
+        &[
+            ("access_token", token),
+            ("tag_name", tag_name),
+            ("name", name),
+            ("body", body),
+        ],
+    )?;
+    if !(200..300).contains(&status) {
+        return Err(format!(
+            "更新 Gitee Release 说明失败 HTTP {status}：{}",
+            text.chars().take(240).collect::<String>()
+        ));
+    }
+    serde_json::from_str(&text).map_err(|e| format!("解析更新后的 Gitee Release 失败：{e}"))
+}
+
+/// Create or update a Gitee Release description without uploading attach files.
+/// Prefer `release_id` when updating an already-known Release (avoids accidental creates).
+pub fn upsert_gitee_release_notes(
+    tag: &str,
+    title: Option<String>,
+    notes: Option<String>,
+    owner: Option<String>,
+    repo: Option<String>,
+    release_id: Option<u64>,
+) -> Result<UpsertReleaseNotesResult, String> {
+    let token = require_gitee_token()?;
+    let (owner, repo) = gitee_owner_repo(owner, repo)?;
+    let tag_name = normalize_release_tag(tag)?;
+    let name = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(tag_name.as_str())
+        .to_string();
+    // Gitee rejects empty body on create/PATCH.
+    let body = gitee_nonempty_body(&notes.unwrap_or_default(), &name);
+
+    emit_release_progress(10, "检查 Gitee Release…");
+
+    if let Some(id) = release_id.filter(|v| *v > 0) {
+        emit_release_progress(45, "更新 Gitee Release 说明…");
+        let updated =
+            gitee_patch_release_notes(&owner, &repo, &token, id, &tag_name, &name, &body)?;
+        emit_release_progress(100, "说明已更新");
+        return Ok(UpsertReleaseNotesResult {
+            tag_name: if updated.tag_name.is_empty() {
+                tag_name
+            } else {
+                updated.tag_name
+            },
+            html_url: updated.html_url.unwrap_or_else(|| {
+                format!("https://gitee.com/{owner}/{repo}/releases/{id}")
+            }),
+            created: false,
+        });
+    }
+
+    match gitee_get_release_by_tag(&owner, &repo, &token, &tag_name)? {
+        Some(existing) => {
+            let release_id = existing
+                .id
+                .ok_or_else(|| "Gitee Release 缺少 id".to_string())?;
+            emit_release_progress(45, "更新 Gitee Release 说明…");
+            let updated = gitee_patch_release_notes(
+                &owner,
+                &repo,
+                &token,
+                release_id,
+                &tag_name,
+                &name,
+                &body,
+            )?;
+            emit_release_progress(100, "说明已更新");
+            Ok(UpsertReleaseNotesResult {
+                tag_name,
+                html_url: updated.html_url.unwrap_or_else(|| {
+                    existing.html_url.unwrap_or_else(|| {
+                        format!("https://gitee.com/{owner}/{repo}/releases")
+                    })
+                }),
+                created: false,
+            })
+        }
+        None => {
+            emit_release_progress(40, "创建 Gitee Release（仅说明）…");
+            let created =
+                gitee_ensure_release(&owner, &repo, &token, &tag_name, &name, &body)?;
+            emit_release_progress(100, "Release 已创建");
+            Ok(UpsertReleaseNotesResult {
+                tag_name,
+                html_url: created.html_url.unwrap_or_else(|| {
+                    format!("https://gitee.com/{owner}/{repo}/releases")
+                }),
+                created: true,
+            })
+        }
+    }
 }

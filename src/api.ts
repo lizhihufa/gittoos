@@ -10,6 +10,7 @@ import type {
   ProviderStatus,
   HostingRepo,
   PublishResult,
+  UpsertReleaseNotesResult,
   ReleaseItem,
   RemoteBranchInfo,
   RemoteInfo,
@@ -382,6 +383,22 @@ export const api = {
       owner: owner ?? null,
       repo: repo ?? null,
     }),
+  upsertGithubReleaseNotes: (opts: {
+    tag: string;
+    title?: string;
+    notes?: string;
+    owner?: string;
+    repo?: string;
+    releaseId?: number | null;
+  }) =>
+    invoke<UpsertReleaseNotesResult>("upsert_github_release_notes", {
+      tag: opts.tag,
+      title: opts.title ?? null,
+      notes: opts.notes ?? null,
+      owner: opts.owner ?? null,
+      repo: opts.repo ?? null,
+      releaseId: opts.releaseId ?? null,
+    }),
   publishGiteeRelease: (opts: {
     filePath: string;
     tag: string;
@@ -421,6 +438,22 @@ export const api = {
       releaseId,
       owner: owner ?? null,
       repo: repo ?? null,
+    }),
+  upsertGiteeReleaseNotes: (opts: {
+    tag: string;
+    title?: string;
+    notes?: string;
+    owner?: string;
+    repo?: string;
+    releaseId?: number | null;
+  }) =>
+    invoke<UpsertReleaseNotesResult>("upsert_gitee_release_notes", {
+      tag: opts.tag,
+      title: opts.title ?? null,
+      notes: opts.notes ?? null,
+      owner: opts.owner ?? null,
+      repo: opts.repo ?? null,
+      releaseId: opts.releaseId ?? null,
     }),
 
   wikiStatus: (

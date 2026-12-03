@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../api";
@@ -6,6 +6,7 @@ import { confirmAction } from "../confirm";
 import { t as i18n } from "../i18n";
 import { failureLine } from "../statusMessage";
 import type { ReleaseItem } from "../types";
+import { LiveMarkdownEditor } from "./LiveMarkdownEditor";
 
 export type ReleasePlatform = "github" | "gitee";
 
@@ -61,15 +62,42 @@ function normalizeTag(raw: string, fallback = ""): string {
   return t.startsWith("v") ? t : `v${t}`;
 }
 
+function tagsMatch(a: string, b: string): boolean {
+  const left = a.trim();
+  const right = b.trim();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  return normalizeTag(left) === normalizeTag(right);
+}
+
 function fileName(path: string): string {
   const parts = path.replace(/\\/g, "/").split("/");
   return parts[parts.length - 1] || path;
 }
 
+function buildDownloadTable(
+  release: ReleaseItem | null,
+  blankLabels: { file: string; size: string; link: string; download: string },
+): string {
+  const head = `| ${blankLabels.file} | ${blankLabels.size} | ${blankLabels.link} |\n| --- | --- | --- |`;
+  if (release && release.assets.length > 0) {
+    const rows = release.assets
+      .map(
+        (a) =>
+          `| ${a.name} | ${a.sizeLabel} | [${blankLabels.download}](${a.downloadUrl}) |`,
+      )
+      .join("\n");
+    return `${head}\n${rows}\n`;
+  }
+  return `${head}\n| Windows x64 |  | [${blankLabels.download}](https://) |\n| Linux amd64 |  | [${blankLabels.download}](https://) |\n`;
+}
+
 export function ReleaseManager(props: Props) {
   const loc = props.locale || "zh-CN";
   const [items, setItems] = useState<ReleaseItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [listReady, setListReady] = useState(false);
+  const [loadPct, setLoadPct] = useState(8);
   const [filePath, setFilePath] = useState("");
   const [tag, setTag] = useState("");
   const [tagTouched, setTagTouched] = useState(false);
@@ -77,6 +105,10 @@ export function ReleaseManager(props: Props) {
   const [titleTouched, setTitleTouched] = useState(false);
   const [notes, setNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
+  /** Currently selected Release for update-in-place (from list click / matched tag). */
+  const [activeReleaseId, setActiveReleaseId] = useState<number | null>(null);
+  /** Tag whose notes body was last seeded into the editor. */
+  const notesSeededForTag = useRef<string | null>(null);
 
   const isGitee = props.platform === "gitee";
   const owner = isGitee ? props.giteeOwner : props.owner;
@@ -84,6 +116,18 @@ export function ReleaseManager(props: Props) {
   const loggedIn = isGitee ? props.giteeLoggedIn : props.githubLoggedIn;
   const hostLabel = isGitee ? "Gitee" : "GitHub";
   const featureAllowed = props.featureAllowed !== false;
+
+  const showLoadOverlay =
+    loading ||
+    !listReady ||
+    Boolean(props.progress) ||
+    (props.busy && items.length === 0);
+  const overlayPercent = props.progress
+    ? Math.max(0, Math.min(100, props.progress.percent))
+    : Math.max(0, Math.min(100, loadPct));
+  const overlayLabel = props.progress?.label
+    ? props.progress.label
+    : i18n(loc, "release.loadingList");
 
   const releaseChart = useMemo(() => {
     const rows = items.slice(0, 8).map((rel) => {
@@ -101,6 +145,18 @@ export function ReleaseManager(props: Props) {
     return { rows, maxBytes, maxAssets };
   }, [items]);
 
+  const matchedRelease = useMemo(() => {
+    if (activeReleaseId != null) {
+      const byId = items.find((rel) => rel.id === activeReleaseId);
+      if (byId) return byId;
+    }
+    const tagName = normalizeTag(tag, props.defaultTag);
+    if (!tagName) return null;
+    return items.find((rel) => tagsMatch(rel.tagName, tagName)) ?? null;
+  }, [activeReleaseId, items, tag, props.defaultTag]);
+
+  const isUpdatingRelease = Boolean(matchedRelease);
+
   function requireFeature(): boolean {
     if (featureAllowed) return true;
     props.onFeatureDenied?.();
@@ -115,7 +171,34 @@ export function ReleaseManager(props: Props) {
     setTitleTouched(false);
     setFilePath("");
     setNotes("");
+    setShowNotes(false);
+    notesSeededForTag.current = null;
+    setActiveReleaseId(null);
+    setListReady(false);
+    setLoading(true);
+    setLoadPct(8);
+    setItems([]);
   }, [owner, repo, props.platform]);
+
+  // Smooth progress while the list is fetching (API has no byte-level progress).
+  useEffect(() => {
+    if (!loading) return;
+    if (props.progress) return;
+    setLoadPct((p) => (p < 12 ? 12 : p));
+    const id = window.setInterval(() => {
+      setLoadPct((p) => {
+        if (p >= 92) return p;
+        const step = Math.max(1, Math.round((92 - p) * 0.1));
+        return Math.min(92, p + step);
+      });
+    }, 140);
+    return () => window.clearInterval(id);
+  }, [loading, props.progress]);
+
+  useEffect(() => {
+    if (loading || props.progress) return;
+    setLoadPct(100);
+  }, [loading, props.progress]);
 
   useEffect(() => {
     if (tagTouched) return;
@@ -148,33 +231,42 @@ export function ReleaseManager(props: Props) {
       if (!owner.trim() || !repo.trim()) {
         setItems([]);
         setLoading(false);
+        setListReady(true);
+        setLoadPct(100);
         return;
       }
       if (!featureAllowed) {
         setItems([]);
         setLoading(false);
+        setListReady(true);
+        setLoadPct(100);
         if (opts?.promptLogin) props.onFeatureDenied?.();
         return;
       }
       if (!loggedIn) {
         setItems([]);
         setLoading(false);
+        setListReady(true);
+        setLoadPct(100);
         if (opts?.promptLogin) {
           props.onOpenAuth(isGitee ? "gitee" : "github");
         }
         return;
       }
       setLoading(true);
+      setLoadPct((p) => (p < 12 ? 12 : Math.min(p, 40)));
       onError(null);
       try {
         const list = isGitee
           ? await api.listGiteeReleases(owner, repo, 20)
           : await api.listGithubReleases(owner, repo, 20);
         setItems(list);
+        setLoadPct(100);
       } catch (e) {
         onError(failureLine(e));
       } finally {
         setLoading(false);
+        setListReady(true);
       }
     },
     [
@@ -192,6 +284,31 @@ export function ReleaseManager(props: Props) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // While notes are open, switching Tag only loads existing notes — never auto-creates.
+  useEffect(() => {
+    if (!showNotes) return;
+    const tagName = normalizeTag(tag, props.defaultTag);
+    if (!tagName) return;
+    const existing =
+      (activeReleaseId != null
+        ? items.find((rel) => rel.id === activeReleaseId)
+        : null) ??
+      items.find((rel) => tagsMatch(rel.tagName, tagName)) ??
+      null;
+    if (existing) {
+      if (activeReleaseId !== existing.id) setActiveReleaseId(existing.id);
+      if (notesSeededForTag.current !== existing.tagName) {
+        setNotes(existing.body || "");
+        notesSeededForTag.current = existing.tagName;
+      }
+      return;
+    }
+    if (activeReleaseId != null) setActiveReleaseId(null);
+    if (notesSeededForTag.current && tagsMatch(notesSeededForTag.current, tagName)) {
+      notesSeededForTag.current = null;
+    }
+  }, [showNotes, tag, props.defaultTag, items, activeReleaseId]);
 
   const hasTarget = Boolean(owner.trim() && repo.trim());
 
@@ -275,6 +392,117 @@ export function ReleaseManager(props: Props) {
     }
   }
 
+  function releaseApiError(e: unknown): string {
+    const raw = String(e ?? "").replace(/^Error:\s*/i, "").trim();
+    // Always surface Gitee/GitHub Release API detail (do not compress away).
+    if (/Gitee|GitHub|Release|仓库|权限|HTTP|form HTTP|target=/i.test(raw)) {
+      return raw.length <= 360 ? raw : `${raw.slice(0, 360)}…`;
+    }
+    return failureLine(e);
+  }
+
+  async function openNotesPanel() {
+    if (showNotes) {
+      setShowNotes(false);
+      return;
+    }
+    // Open editor only — do not auto-create. Save decides update vs create.
+    const tagName = normalizeTag(tag, props.defaultTag);
+    const existing =
+      matchedRelease ??
+      (tagName
+        ? items.find((rel) => tagsMatch(rel.tagName, tagName)) ?? null
+        : null);
+    if (existing) {
+      setActiveReleaseId(existing.id);
+      if (notesSeededForTag.current !== existing.tagName) {
+        setNotes(existing.body || "");
+        notesSeededForTag.current = existing.tagName;
+      }
+    }
+    setShowNotes(true);
+  }
+
+  async function saveNotes() {
+    if (!hasTarget) {
+      props.onError(
+        i18n(loc, isGitee ? "release.noGiteeRepo" : "release.noGithubRepo"),
+      );
+      return;
+    }
+    const tagName = normalizeTag(tag, props.defaultTag);
+    if (!tagName) {
+      props.onError(i18n(loc, "release.needTag"));
+      return;
+    }
+    if (!requireFeature()) return;
+    if (!loggedIn) {
+      props.onOpenAuth(isGitee ? "gitee" : "github");
+      return;
+    }
+
+    const existing =
+      matchedRelease ??
+      items.find((rel) => tagsMatch(rel.tagName, tagName)) ??
+      null;
+    const updating = Boolean(existing);
+    const saveTag = existing?.tagName || tagName;
+    const releaseTitle =
+      stripVersionSuffix(title.trim() || saveTag, saveTag) || saveTag;
+    const body = notes.trim();
+
+    const ok = await confirmAction(
+      `${i18n(
+        loc,
+        updating ? "release.updateNotesAsk" : "release.createNotesAsk",
+      )} ${owner}/${repo}\n${i18n(loc, "release.title")}: ${releaseTitle}\nTag：${saveTag}`,
+      {
+        title: i18n(
+          loc,
+          updating ? "release.updateNotesConfirm" : "release.createNotesConfirm",
+        ),
+        confirmLabel: i18n(
+          loc,
+          updating ? "release.updateNotes" : "release.createNotes",
+        ),
+      },
+    );
+    if (!ok) return;
+
+    props.onBusy(true);
+    props.onError(null);
+    props.onNotice(
+      i18n(loc, updating ? "release.updatingNotes" : "release.savingNotes"),
+    );
+    try {
+      const payload = {
+        tag: saveTag,
+        title: releaseTitle,
+        notes: body,
+        owner,
+        repo,
+        releaseId: existing?.id ?? null,
+      };
+      const result = isGitee
+        ? await api.upsertGiteeReleaseNotes(payload)
+        : await api.upsertGithubReleaseNotes(payload);
+      notesSeededForTag.current = result.tagName;
+      if (!result.created) {
+        setActiveReleaseId(existing?.id ?? activeReleaseId);
+      }
+      props.onNotice(
+        `${result.created ? i18n(loc, "release.notesCreated") : i18n(loc, "release.notesSaved")} → ${result.tagName}`,
+      );
+      setShowNotes(true);
+      await refresh();
+    } catch (e) {
+      props.onNotice(null);
+      props.onError(releaseApiError(e));
+    } finally {
+      props.onBusy(false);
+    }
+  }
+
   async function removeAsset(release: ReleaseItem, assetId: number, name: string) {
     if (!requireFeature()) return;
     if (!loggedIn) {
@@ -328,10 +556,24 @@ export function ReleaseManager(props: Props) {
       } else {
         await api.deleteGithubRelease(release.id, owner, repo);
       }
+      // Prevent reopen/ensure from recreating the just-deleted tag.
+      if (notesSeededForTag.current === release.tagName) {
+        notesSeededForTag.current = null;
+      }
+      if (activeReleaseId === release.id) {
+        setActiveReleaseId(null);
+      }
+      if (
+        (activeReleaseId === release.id ||
+          tagsMatch(normalizeTag(tag, props.defaultTag), release.tagName)) &&
+        showNotes
+      ) {
+        setShowNotes(false);
+      }
       props.onNotice(`${i18n(loc, "release.deletedRelease")} ${release.tagName}`);
       await refresh();
     } catch (e) {
-      props.onError(failureLine(e));
+      props.onError(releaseApiError(e));
     } finally {
       props.onBusy(false);
     }
@@ -339,19 +581,56 @@ export function ReleaseManager(props: Props) {
 
   return (
     <div className="panel pad-block release-manager">
-      <div className="wallpaper-mode-tabs" role="tablist" style={{ marginBottom: "0.55rem" }}>
+      {showLoadOverlay ? (
+        <div
+          className="release-loading"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div className="release-loading-card">
+            <p className="release-loading-title">
+              {i18n(loc, "release.loadingPage")}
+            </p>
+            <p className="release-loading-label">{overlayLabel}</p>
+            <div className="release-loading-progress">
+              <div className="release-loading-progress-head">
+                <span>{hostLabel}</span>
+                <span>{overlayPercent}%</span>
+              </div>
+              <div className="release-loading-track" aria-hidden>
+                <i style={{ width: `${overlayPercent}%` }} />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <div
+        className="release-platform-toggle"
+        role="tablist"
+        aria-label="Release platform"
+      >
         <button
           type="button"
-          className={!isGitee ? "is-active" : ""}
+          role="tab"
+          aria-selected={!isGitee}
+          className={`release-platform-btn${!isGitee ? " is-on" : ""}`}
           onClick={() => props.onPlatform("github")}
+          disabled={loading}
         >
+          <span className="release-platform-dot is-github" aria-hidden />
           GitHub
         </button>
         <button
           type="button"
-          className={isGitee ? "is-active" : ""}
+          role="tab"
+          aria-selected={isGitee}
+          className={`release-platform-btn${isGitee ? " is-on" : ""}`}
           onClick={() => props.onPlatform("gitee")}
+          disabled={loading}
         >
+          <span className="release-platform-dot is-gitee" aria-hidden />
           Gitee
         </button>
       </div>
@@ -374,8 +653,15 @@ export function ReleaseManager(props: Props) {
           <input
             value={tag}
             onChange={(e) => {
+              const next = e.target.value;
               setTagTouched(true);
-              setTag(e.target.value);
+              setTag(next);
+              if (activeReleaseId != null) {
+                const selected = items.find((rel) => rel.id === activeReleaseId);
+                if (selected && !tagsMatch(selected.tagName, next)) {
+                  setActiveReleaseId(null);
+                }
+              }
             }}
             placeholder={items[0]?.tagName || props.defaultTag || "v1.0.0"}
             disabled={props.busy}
@@ -413,7 +699,8 @@ export function ReleaseManager(props: Props) {
             type="button"
             className={`pane-btn pane-btn--ghost${showNotes ? " is-on" : ""}`}
             disabled={props.busy}
-            onClick={() => setShowNotes((v) => !v)}
+            onClick={() => void openNotesPanel()}
+            title={i18n(loc, "release.notesOpenHint")}
           >
             {showNotes ? i18n(loc, "release.hideNotes") : i18n(loc, "release.notes")}
           </button>
@@ -428,6 +715,10 @@ export function ReleaseManager(props: Props) {
               ? fileName(filePath)
               : `${hostLabel} ${owner}/${repo}${
                   loggedIn ? "" : ` · ${i18n(loc, "release.needLoginHint")}`
+                }${
+                  isUpdatingRelease && matchedRelease
+                    ? ` · ${i18n(loc, "release.updateNotes")} ${matchedRelease.tagName}`
+                    : ""
                 }`}
         </span>
         {!hasTarget && props.onConfigureRepo ? (
@@ -442,17 +733,49 @@ export function ReleaseManager(props: Props) {
       </div>
 
       {showNotes && (
-        <textarea
-          className="release-notes-input"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder={i18n(loc, "release.notesPh")}
-          rows={2}
-          disabled={props.busy}
-        />
+        <div className="release-notes-block">
+          <LiveMarkdownEditor
+            value={notes}
+            onChange={(next) => {
+              setNotes(next);
+              notesSeededForTag.current =
+                matchedRelease?.tagName ||
+                normalizeTag(tag, props.defaultTag) ||
+                null;
+            }}
+            disabled={props.busy}
+            placeholder={i18n(loc, "release.notesPh")}
+            locale={loc}
+            buildTable={() =>
+              buildDownloadTable(matchedRelease, {
+                file: i18n(loc, "release.file"),
+                size: i18n(loc, "release.tableSize"),
+                link: i18n(loc, "release.tableLink"),
+                download: i18n(loc, "release.download"),
+              })
+            }
+          />
+          <div className="release-notes-actions">
+            <button
+              type="button"
+              className="pane-btn pane-btn--primary"
+              disabled={props.busy || !hasTarget}
+              onClick={() => void saveNotes()}
+              title={`${i18n(
+                loc,
+                isUpdatingRelease ? "release.updateNotes" : "release.createNotes",
+              )} · ${hostLabel}`}
+            >
+              {i18n(
+                loc,
+                isUpdatingRelease ? "release.updateNotes" : "release.createNotes",
+              )}
+            </button>
+          </div>
+        </div>
       )}
 
-      {props.progress && (
+      {props.progress && !showLoadOverlay ? (
         <div className="about-progress release-progress">
           <div className="about-progress-head">
             <span>{props.progress.label}</span>
@@ -462,7 +785,7 @@ export function ReleaseManager(props: Props) {
             <i style={{ width: `${props.progress.percent}%` }} />
           </div>
         </div>
-      )}
+      ) : null}
 
       {releaseChart.rows.length > 0 ? (
         <div className="release-chart">
@@ -514,10 +837,14 @@ export function ReleaseManager(props: Props) {
                   className="release-row-main release-row-pick"
                   title={i18n(loc, "release.fillForm")}
                   onClick={() => {
+                    setActiveReleaseId(rel.id);
                     setTag(rel.tagName);
                     setTagTouched(true);
                     setTitle(relTitle ?? "");
                     setTitleTouched(true);
+                    setNotes(rel.body || "");
+                    notesSeededForTag.current = rel.tagName;
+                    setShowNotes(true);
                   }}
                 >
                   <strong>{relTitle || rel.tagName}</strong>

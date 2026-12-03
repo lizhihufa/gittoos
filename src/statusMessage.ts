@@ -187,6 +187,25 @@ export function translateGitMessage(raw: string): string | null {
     return "找不到远程仓库。请确认地址是否正确，以及账号是否有权限。";
   }
   if (
+    /Gitee 上找不到仓库|找不到仓库 .*\/.*请确认已在 Gitee/i.test(text) ||
+    (/Gitee HTTP 404/i.test(text) && /repos\//i.test(text))
+  ) {
+    return "Gitee 上找不到该仓库。请先在 Gitee 创建同名仓库，并确认已登录有写权限的账号。";
+  }
+  if (/没有访问 Gitee 仓库/i.test(text)) {
+    return "没有访问该 Gitee 仓库的权限。请重新登录 Gitee，或检查 Token 是否勾选 projects 权限。";
+  }
+  if (/创建 Gitee Release 失败|更新 Gitee Release 说明失败|解析 Gitee Release/i.test(text)) {
+    // Keep API detail so users can see the real Gitee response (status/body/target).
+    const tip = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l.length > 0);
+    if (tip) {
+      return tip.length <= 280 ? tip : `${tip.slice(0, 280)}…`;
+    }
+  }
+  if (
     /could not resolve host|failed to connect|connection refused|network is unreachable|timed out|timeout|remote hung up/i.test(
       text,
     )

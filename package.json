@@ -8,8 +8,10 @@
     "build": "tsc && vite build",
     "test": "vitest run",
     "preview": "vite preview",
+    "postinstall": "node scripts/copy-vditor.mjs",
+    "prebuild": "node scripts/copy-vditor.mjs",
     "tauri": "tauri",
-    "tauri:dev": "tauri dev",
+    "tauri:dev": "node scripts/copy-vditor.mjs && tauri dev",
     "tauri:build": "tauri build",
     "tauri:build:win": "tauri build --bundles nsis",
     "tauri:build:linux": "tauri build --bundles deb",
@@ -22,7 +24,8 @@
     "@tauri-apps/plugin-dialog": "^2.8.3",
     "@tauri-apps/plugin-opener": "^2",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "vditor": "^4.0.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
