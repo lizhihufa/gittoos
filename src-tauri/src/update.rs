@@ -360,8 +360,7 @@ pub fn check_for_update(
 }
 
 fn downloads_dir() -> Result<PathBuf, String> {
-    let local = std::env::var("LOCALAPPDATA").map_err(|_| "找不到 LOCALAPPDATA".to_string())?;
-    let dir = PathBuf::from(local).join("qingzhi").join("updates");
+    let dir = crate::paths::qingzhi_data_dir()?.join("updates");
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建下载目录失败：{e}"))?;
     Ok(dir)
 }

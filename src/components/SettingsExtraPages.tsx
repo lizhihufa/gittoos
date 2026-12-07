@@ -526,20 +526,20 @@ export function SettingsAboutPage({
     <section className="settings-section">
       <div className="settings-pane-intro">
         <h4>{i18n(locale, "about.title")}</h4>
-        <p className="muted small">本地 Git 桌面工具 · 开源，禁止商用</p>
+        <p className="muted small">{i18n(locale, "about.tagline")}</p>
       </div>
       <div className="settings-card about-card">
-        <div className="about-brand">青枝</div>
+        <div className="about-brand">{i18n(locale, "brand.name")}</div>
         <p className="about-line">
-          <span>当前版本</span>
+          <span>{i18n(locale, "about.version")}</span>
           <strong>v{appVersion}</strong>
         </p>
         <p className="about-line">
-          <span>作者</span>
-          <strong>理智护发</strong>
+          <span>{i18n(locale, "about.author")}</span>
+          <strong>{i18n(locale, "about.authorName")}</strong>
         </p>
         <p className="about-line">
-          <span>邮箱</span>
+          <span>{i18n(locale, "about.email")}</span>
           <button
             type="button"
             className="linkish about-mail"
@@ -551,17 +551,20 @@ export function SettingsAboutPage({
       </div>
 
       <div className="settings-card about-feedback" style={{ marginTop: "0.75rem" }}>
-        <h5>软件更新</h5>
+        <h5>{i18n(locale, "about.update")}</h5>
         <p className="muted small">
-          从 GitHub（{updateRepoOwner}/{updateRepoName}）检测最新 Release。
+          {i18n(locale, "about.updateHint")
+            .replace("{owner}", updateRepoOwner)
+            .replace("{repo}", updateRepoName)}
         </p>
         {hasUpdate ? (
           <p className="about-update-tip">
-            发现新版本 <strong>v{updateInfo!.latestVersion}</strong>
+            {i18n(locale, "about.newVersion")}{" "}
+            <strong>v{updateInfo!.latestVersion}</strong>
             {updateInfo!.name ? ` · ${updateInfo!.name}` : ""}
           </p>
         ) : updateInfo ? (
-          <p className="muted small">当前已是最新版本。</p>
+          <p className="muted small">{i18n(locale, "about.upToDate")}</p>
         ) : null}
         {updateInfo?.body ? (
           <pre className="about-release-notes">{updateInfo.body}</pre>
@@ -583,7 +586,7 @@ export function SettingsAboutPage({
             disabled={updateBusy || busy}
             onClick={() => void checkForUpdate(false)}
           >
-            检查更新
+            {i18n(locale, "about.checkUpdate")}
           </button>
           {hasUpdate && (
             <button
@@ -592,7 +595,7 @@ export function SettingsAboutPage({
               disabled={updateBusy || busy}
               onClick={() => void downloadAndInstallUpdate()}
             >
-              下载并安装
+              {i18n(locale, "about.downloadInstall")}
             </button>
           )}
           {updateInfo?.htmlUrl && (
@@ -602,17 +605,15 @@ export function SettingsAboutPage({
               disabled={updateBusy}
               onClick={() => void openUrl(updateInfo.htmlUrl)}
             >
-              打开 Release 页面
+              {i18n(locale, "about.openRelease")}
             </button>
           )}
         </div>
       </div>
 
       <div className="settings-card about-feedback" style={{ marginTop: "0.75rem" }}>
-        <h5>遇到问题？</h5>
-        <p className="muted small">
-          请截图界面，并简要说明操作步骤与报错内容，发送到作者邮箱。收到后会尽快回复。
-        </p>
+        <h5>{i18n(locale, "about.trouble")}</h5>
+        <p className="muted small">{i18n(locale, "about.troubleHint")}</p>
         <button
           type="button"
           className="primary about-feedback-btn"
@@ -622,17 +623,17 @@ export function SettingsAboutPage({
             )
           }
         >
-          写邮件反馈
+          {i18n(locale, "about.emailFeedback")}
         </button>
         <button
           type="button"
           className="about-copy-mail"
           onClick={() => {
             void navigator.clipboard.writeText("lizhihufa@163.com");
-            setNotice("已复制邮箱");
+            setNotice(i18n(locale, "about.copiedEmail"));
           }}
         >
-          复制邮箱
+          {i18n(locale, "about.copyEmail")}
         </button>
       </div>
     </section>

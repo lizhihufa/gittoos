@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { t as i18n } from "../i18n";
 
 interface Props {
   text: string;
@@ -6,6 +7,7 @@ interface Props {
   onRun?: (line: string) => void;
   busy?: boolean;
   embedded?: boolean;
+  locale?: string;
   wallpaperUrl?: string | null;
   wallpaperKind?: "image" | "video" | "none";
   wallpaperScrim?: number;
@@ -17,12 +19,14 @@ export function Terminal({
   onRun,
   busy = false,
   embedded = false,
+  locale = "zh-CN",
   wallpaperUrl = null,
   wallpaperKind = "none",
   wallpaperScrim = 55,
 }: Props) {
   const preRef = useRef<HTMLPreElement>(null);
   const [line, setLine] = useState("");
+  const loc = locale || "zh-CN";
   const hasWallpaper =
     Boolean(wallpaperUrl) &&
     (wallpaperKind === "image" || wallpaperKind === "video");
@@ -72,13 +76,13 @@ export function Terminal({
       )}
       <div className="terminal-chrome">
         <div className="terminal-header">
-          <strong>终端</strong>
+          <strong>{i18n(loc, "terminal.title")}</strong>
           <button type="button" onClick={onClear}>
-            清空
+            {i18n(loc, "terminal.clear")}
           </button>
         </div>
         <pre ref={preRef} className="terminal-body">
-          {text || "可输入 git 或其他命令，在当前仓库目录执行。"}
+          {text || i18n(loc, "terminal.empty")}
         </pre>
         {onRun && (
           <form
@@ -95,7 +99,7 @@ export function Terminal({
             <input
               value={line}
               onChange={(event) => setLine(event.target.value)}
-              placeholder="输入命令，回车执行"
+              placeholder={i18n(loc, "terminal.placeholder")}
               disabled={busy}
               spellCheck={false}
             />

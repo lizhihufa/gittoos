@@ -177,6 +177,7 @@ function FallbackTextarea(props: Props & { menu: MenuState | null; setMenu: (m: 
       <textarea
         ref={ref}
         className="release-notes-input"
+        data-allow-context-menu
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
         placeholder={props.placeholder}
@@ -483,6 +484,7 @@ function VditorEditor(props: Props) {
   return (
     <div
       className={`live-md-vditor${props.disabled ? " is-disabled" : ""}`}
+      data-allow-context-menu
       onContextMenu={openMenu}
     >
       <div ref={hostRef} className="live-md-vditor-host" />

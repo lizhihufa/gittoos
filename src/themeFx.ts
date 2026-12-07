@@ -7,33 +7,32 @@ function svgCursor(svg: string, x = 5, y = 2): string {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${x} ${y}, auto`;
 }
 
-function svgPointer(svg: string, x = 5, y = 2): string {
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${x} ${y}, pointer`;
-}
-
 /** Classic arrow: white fill + themed stroke + soft shadow. */
 function arrowSvg(stroke: string, tip = stroke): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1.2" stdDeviation="1" flood-color="#000" flood-opacity=".28"/></filter></defs><path filter="url(#s)" fill="#fff" stroke="${stroke}" stroke-width="1.55" stroke-linejoin="round" d="M5.5 2.5v21.2l5.8-5.5 3.5 8.2 3.05-1.3-3.45-8.1H23.5z"/><path fill="${tip}" d="M5.5 2.5l8.2 8.2-2.4 2.3z" opacity=".22"/></svg>`;
-}
-
-function handSvg(stroke: string, accent: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation="0.9" flood-color="#000" flood-opacity=".26"/></filter></defs><path filter="url(#s)" fill="#fff" stroke="${stroke}" stroke-width="1.4" stroke-linejoin="round" d="M11 14V8.2a1.7 1.7 0 0 1 3.4 0V14m0 0V6.8a1.7 1.7 0 0 1 3.4 0V14m0 0V7.6a1.7 1.7 0 0 1 3.4 0V15.2c0 4.4-2.4 7.8-6.5 7.8S8.2 19.6 8.2 15.5V12a1.7 1.7 0 0 1 2.8-1.3"/><circle cx="22.5" cy="11" r="2.1" fill="${accent}" opacity=".85"/></svg>`;
 }
 
 function brushSvg(): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation="0.8" flood-color="#000" flood-opacity=".3"/></filter></defs><path filter="url(#s)" d="M8 26c6.5-7.5 11-14.5 15.5-20.5-.2 4.5-2.2 10.8-7.8 17.2z" fill="#2a2a28" stroke="#111" stroke-width="1.1"/><path d="M22.8 5.2c1.2-.2 2.4.6 2.2 1.8-.8 1.6-2.2 2.2-3.4 1.6" fill="#444"/><path d="M9.2 24.5c1.6.4 3.2.9 4.2 1.6" fill="none" stroke="#666" stroke-width="1" stroke-linecap="round" opacity=".7"/></svg>`;
 }
 
-function crossSvg(color: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="g"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#g)" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round"><path d="M16 5v5M16 22v5M5 16h5M22 16h5"/><circle cx="16" cy="16" r="4.2"/><circle cx="16" cy="16" r="1.4" fill="${color}" stroke="none"/></g></svg>`;
+/** Soft holographic tech pointer — translucent blue glow, not overexposed. */
+function techPointerSvg(): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="g"><feGaussianBlur stdDeviation="1.05" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><path filter="url(#g)" fill="rgba(150,220,255,.28)" stroke="#5ec8f0" stroke-width="1.45" stroke-linejoin="round" d="M5.5 2.5v21.2l5.8-5.5 3.5 8.2 3.05-1.3-3.45-8.1H23.5z"/><path fill="#9fe0ff" d="M5.5 2.5l7.8 7.8-2.2 2.1z" opacity=".35"/></svg>`;
+}
+
+/** Neon cyber pointer with magenta afterimage. */
+function cyberPointerSvg(): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="g"><feGaussianBlur stdDeviation="1.15" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><path fill="none" stroke="#ff3d9a" stroke-width="1.2" opacity=".55" d="M7 3.2v20l5.4-5.1 3.3 7.7 2.7-1.15-3.2-7.5H23"/><path filter="url(#g)" fill="rgba(45,226,255,.2)" stroke="#2de2ff" stroke-width="1.45" stroke-linejoin="round" d="M5.5 2.5v21.2l5.8-5.5 3.5 8.2 3.05-1.3-3.45-8.1H23.5z"/></svg>`;
+}
+
+/** Soft rounded matte skeuo pointer. */
+function softPointerSvg(): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1.1" stdDeviation="0.9" flood-opacity=".22"/></filter></defs><path filter="url(#s)" fill="#f4f7f5" stroke="#5a8f7b" stroke-width="1.55" stroke-linejoin="round" d="M6 3c0-.3.3-.6.7-.5l16.2 8.1c.5.25.45.95-.08 1.1l-6.3 1.85-2.4 7.2c-.15.45-.75.5-.98.08L6 3z"/></svg>`;
 }
 
 function starArrowSvg(a: string, b: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="${a}" flood-opacity=".45"/></filter></defs><path filter="url(#s)" fill="#fff" stroke="url(#g)" stroke-width="1.6" stroke-linejoin="round" d="M5.5 2.5v21.2l5.8-5.5 3.5 8.2 3.05-1.3-3.45-8.1H23.5z"/><path fill="url(#g)" d="M22 6l.7 2.2L25 9l-2.3.7L22 12l-.7-2.3L19 9l2.3-.8z" opacity=".95"/></svg>`;
-}
-
-function flameArrowSvg(): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f0c08a"/><stop offset="1" stop-color="#e07a5f"/></linearGradient><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#e07a5f" flood-opacity=".4"/></filter></defs><path filter="url(#s)" fill="#fff" stroke="#e07a5f" stroke-width="1.55" stroke-linejoin="round" d="M5.5 2.5v21.2l5.8-5.5 3.5 8.2 3.05-1.3-3.45-8.1H23.5z"/><path fill="url(#f)" d="M21.5 7.2c1.6 2.1 2.8 3.5 2.8 5.4a2.8 2.8 0 1 1-5.6 0c0-1.9 1.2-3.3 2.8-5.4z"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation="1.1" flood-color="${a}" flood-opacity=".4"/></filter></defs><path filter="url(#s)" fill="rgba(255,255,255,.88)" stroke="url(#g)" stroke-width="1.5" stroke-linejoin="round" d="M5.5 2.5v21.2l5.8-5.5 3.5 8.2 3.05-1.3-3.45-8.1H23.5z"/><path fill="url(#g)" d="M21.5 6.2l.55 1.7 1.7.55-1.7.55-.55 1.7-.55-1.7-1.7-.55 1.7-.55z" opacity=".9"/><circle cx="24.5" cy="11.5" r="0.7" fill="${a}" opacity=".75"/></svg>`;
 }
 
 const THEME_CURSORS: Record<
@@ -42,39 +41,45 @@ const THEME_CURSORS: Record<
 > = {
   qingzhi: {
     def: svgCursor(arrowSvg("#1a7a62", "#3d8b5a")),
-    pointer: svgPointer(handSvg("#1a7a62", "#5ec4a0")),
+    pointer: svgCursor(arrowSvg("#1a7a62", "#3d8b5a")),
+    text: "text",
+    trail: false,
+  },
+  custom: {
+    def: svgCursor(arrowSvg("#4a5560", "#6b7785")),
+    pointer: svgCursor(arrowSvg("#4a5560", "#6b7785")),
     text: "text",
     trail: false,
   },
   inkwash: {
     def: svgCursor(brushSvg(), 8, 24),
-    pointer: svgPointer(
+    pointer: svgCursor(
       `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation="0.8" flood-opacity=".28"/></filter></defs><path filter="url(#s)" fill="#f7f6f2" stroke="#2a2a28" stroke-width="1.5" stroke-linejoin="round" d="M5.5 2.5v21.2l5.8-5.5 3.5 8.2 3.05-1.3-3.45-8.1H23.5z"/><ellipse cx="20" cy="22" rx="4.5" ry="2.6" fill="#2a2a28" opacity=".55"/></svg>`,
     ),
     text: "text",
     trail: true,
   },
   tech: {
-    def: svgCursor(crossSvg("#5eb0ff"), 16, 16),
-    pointer: svgPointer(arrowSvg("#5eb0ff", "#8ec5ff")),
-    text: "crosshair",
-    trail: true,
-  },
-  xuan: {
-    def: svgCursor(arrowSvg("#8a6a3e", "#c49a2a")),
-    pointer: svgPointer(handSvg("#8a6a3e", "#e8d5a8")),
+    def: svgCursor(techPointerSvg()),
+    pointer: svgCursor(techPointerSvg()),
     text: "text",
     trail: true,
   },
-  aurora: {
-    def: svgCursor(starArrowSvg("#4fd1c5", "#8e7dff")),
-    pointer: svgPointer(handSvg("#8e7dff", "#4fd1c5")),
+  cyberpunk: {
+    def: svgCursor(cyberPointerSvg()),
+    pointer: svgCursor(cyberPointerSvg()),
     text: "text",
     trail: true,
   },
-  kiln: {
-    def: svgCursor(flameArrowSvg()),
-    pointer: svgPointer(handSvg("#e07a5f", "#f0c08a")),
+  skeuo: {
+    def: svgCursor(softPointerSvg()),
+    pointer: svgCursor(softPointerSvg()),
+    text: "text",
+    trail: false,
+  },
+  fantasy: {
+    def: svgCursor(starArrowSvg("#6ed6cc", "#d4b06a")),
+    pointer: svgCursor(starArrowSvg("#6ed6cc", "#d4b06a")),
     text: "text",
     trail: true,
   },
@@ -104,9 +109,11 @@ const FX_MARKUP = `
   <div class="theme-fx-petals">${particles(14, "petal")}</div>
   <div class="theme-fx-inkdrops">${particles(10, "drop")}</div>
   <div class="theme-fx-embers">${particles(16, "ember")}</div>
-  <div class="theme-fx-sparks">${particles(12, "spark")}</div>
+  <div class="theme-fx-sparks">${particles(28, "spark")}</div>
   <div class="theme-fx-flies">${particles(10, "fly")}</div>
   <div class="theme-fx-fibers">${particles(8, "fiber")}</div>
+  <div class="theme-fx-stars"></div>
+  <div class="theme-fx-glitch"><b></b><b></b><b></b></div>
   <div class="theme-fx-corners">
     <i class="c-tl"></i><i class="c-tr"></i><i class="c-bl"></i><i class="c-br"></i>
   </div>
@@ -251,8 +258,12 @@ function tickTrail() {
   rafId = requestAnimationFrame(tickTrail);
 }
 
+function isPlainStyle(styleId: ThemeStyleId): boolean {
+  return styleId === "qingzhi" || styleId === "custom";
+}
+
 function startTrailLoop() {
-  if (rafId || reducedMotion || !trailEnabled || activeStyle === "qingzhi") return;
+  if (rafId || reducedMotion || !trailEnabled || isPlainStyle(activeStyle)) return;
   syncTrailPts();
   // Re-seed whenever the loop (re)starts so theme switches don't streak.
   if (hasPointer) seedTrailAtPointer();
@@ -283,7 +294,7 @@ export function applyThemeFx(styleId: ThemeStyleId) {
   ).matches;
   activeStyle = styleId;
   const cfg = THEME_CURSORS[styleId];
-  trailEnabled = cfg.trail && !reducedMotion && styleId !== "qingzhi";
+  trailEnabled = cfg.trail && !reducedMotion && !isPlainStyle(styleId);
 
   let root = document.getElementById(FX_ID);
   if (!root) {
@@ -292,12 +303,12 @@ export function applyThemeFx(styleId: ThemeStyleId) {
     root.setAttribute("aria-hidden", "true");
     document.body.appendChild(root);
   }
-  if (root.dataset.fxVer !== "5") {
+  if (root.dataset.fxVer !== "7") {
     root.innerHTML = FX_MARKUP;
-    root.dataset.fxVer = "5";
+    root.dataset.fxVer = "7";
   }
 
-  const plain = styleId === "qingzhi";
+  const plain = isPlainStyle(styleId);
   root.className = [
     "theme-fx",
     `theme-fx--${styleId}`,

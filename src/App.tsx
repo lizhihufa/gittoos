@@ -14,10 +14,33 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "./api";
 import { confirmAction, withConfirm } from "./confirm";
 import { ChangeList } from "./components/ChangeList";
+import {
+  CheckoutCommitDialog,
+  CloneDialog,
+  LargeCommitDialog,
+  PublishRemotesDialog,
+  RenameBranchDialog,
+  ResetCommitDialog,
+  SyncConflictDialog,
+  UpstreamDialog,
+} from "./components/AppDialogs";
+import { FloatingToasts } from "./components/FloatingToasts";
+import { HelpModal } from "./components/HelpModal";
+import { RepoTabs } from "./components/RepoTabs";
 import { SidebarSection } from "./components/SidebarSection";
+import {
+  WallpaperEnginePicker,
+  type WallpaperEngineItem,
+} from "./components/WallpaperEnginePicker";
 import { ExtraPane, type Pane } from "./components/ExtraPane";
 import type { OverviewPlatform } from "./components/OverviewPane";
-import { ExtraPanePrefsCard } from "./components/ExtraPanePrefsCard";
+import {
+  authProviderFromRemote,
+  folderName,
+  labelRemotePlatform,
+  platformBadgeClass,
+  remoteHostHint,
+} from "./remoteLabels";
 import {
   normalizeDefaultExtraPane,
   partitionExtraPaneOrder,
@@ -35,7 +58,9 @@ import {
 } from "./components/RebaseInteractiveModal";
 import { Terminal } from "./components/Terminal";
 import { WindowChrome } from "./components/WindowChrome";
-import { ThemeBrandIcon } from "./themeIcons";
+import { QingzhiBrandMark } from "./themeIcons";
+import { ThemeToolbarMenu } from "./components/ThemeToolbarMenu";
+import type { ThemeStyleId } from "./themeCatalog";
 import {
   clearRecent,
   loadRecent,
@@ -45,7 +70,6 @@ import {
 } from "./recent";
 import { clearRepoCache, loadRepoCache, saveRepoCache } from "./repoCache";
 import {
-  formatGithubOwnerRepo,
   parseGiteeOwnerRepo,
   parseGithubOwnerRepo,
 } from "./githubRepo";
@@ -69,6 +93,14 @@ import {
   SettingsNetworkPage,
   SettingsResetPage,
 } from "./components/SettingsExtraPages";
+import { SettingsAppearancePage } from "./components/settings/SettingsAppearancePage";
+import { SettingsAuthPage } from "./components/settings/SettingsAuthPage";
+import { SettingsBehaviorPage } from "./components/settings/SettingsBehaviorPage";
+import { SettingsLayoutPage } from "./components/settings/SettingsLayoutPage";
+import {
+  SettingsPermissionsPage,
+  SettingsPlatformPermsPage,
+} from "./components/settings/SettingsPermissionsPage";
 import {
   UPDATE_REPO_NAME,
   UPDATE_REPO_OWNER,
@@ -76,7 +108,6 @@ import {
 } from "./hooks/useAuthBootstrap";
 import { useRepoActions } from "./hooks/useRepoActions";
 import {
-  FEATURE_PERM_KEYS,
   featurePermLabel,
   type FeaturePermKey,
 } from "./permissions";
@@ -91,8 +122,6 @@ import {
   saveCloneUrl,
   saveOpenRepos,
   savePrefs,
-  getThemeStyle,
-  THEME_STYLES,
   type AppPrefs,
 } from "./settingsStore";
 
@@ -133,60 +162,6 @@ import type {
 
 const LARGE_FILE_LIMIT_BYTES = 100 * 1024 * 1024;
 import "./App.css";
-
-function folderName(path: string): string {
-  const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
-  return parts[parts.length - 1] || path;
-}
-
-/** Human-readable hosting platform for a git remote. */
-function labelRemotePlatform(remoteName: string, url = ""): string {
-  const u = url.toLowerCase();
-  const n = remoteName.toLowerCase();
-  if (
-    u.includes("github.com") ||
-    n === "github" ||
-    n.startsWith("github/") ||
-    n.startsWith("github-")
-  ) {
-    return "GitHub";
-  }
-  if (
-    u.includes("gitee.com") ||
-    n === "gitee" ||
-    n.startsWith("gitee/") ||
-    n.startsWith("gitee-")
-  ) {
-    return "Gitee";
-  }
-  if (u.includes("gitlab") || n.includes("gitlab")) return "GitLab";
-  if (u.includes("bitbucket") || n.includes("bitbucket")) return "Bitbucket";
-  if (u.includes("coding.net") || u.includes("tencent.com")) return "CODING";
-  return "其他远程";
-}
-
-function remoteHostHint(url: string): string {
-  const m = url.match(/@([^/:]+)[:/]|:\/\/([^/]+)/);
-  return (m?.[1] || m?.[2] || "").replace(/^www\./, "");
-}
-
-function platformBadgeClass(platform: string): string {
-  const key = platform.toLowerCase();
-  if (key === "github") return "is-github";
-  if (key === "gitee") return "is-gitee";
-  if (key === "gitlab") return "is-gitlab";
-  return "is-other";
-}
-
-function authProviderFromRemote(
-  remoteName: string,
-  url = "",
-): AuthProvider | null {
-  const platform = labelRemotePlatform(remoteName, url);
-  if (platform === "GitHub") return "github";
-  if (platform === "Gitee") return "gitee";
-  return null;
-}
 
 function statusFingerprint(s: RepoStatus): string {
   return JSON.stringify({
@@ -284,17 +259,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPage>("auth");
   const [loadWpMode, setLoadWpMode] = useState<"static" | "dynamic">("static");
-  const [weWallpapers, setWeWallpapers] = useState<
-    {
-      path: string;
-      previewPath: string;
-      projectDir: string;
-      kind: string;
-      label: string;
-      source: string;
-      weType: string;
-    }[]
-  >([]);
+  const [weWallpapers, setWeWallpapers] = useState<WallpaperEngineItem[]>([]);
   const [weWpBusy, setWeWpBusy] = useState(false);
   const [weApplyBusy, setWeApplyBusy] = useState(false);
   /** Wallpaper Engine picker modal target slot. */
@@ -507,6 +472,7 @@ export default function App() {
     checkForUpdate,
   } = useAuthBootstrap({
     appVersion,
+    locale: prefs.locale || "zh-CN",
     setGitInfo,
     setTerminal,
     setError,
@@ -893,12 +859,13 @@ export default function App() {
 
   const openFolder = useCallback(
     async (path: string) => {
+      const bootLoc = prefs.locale || "zh-CN";
       setError(null);
       setEntering(false);
       setBoot({
         path,
         progress: 6,
-        label: "正在准备打开仓库…",
+        label: i18n(bootLoc, "boot.preparing"),
         fromCache: false,
       });
       busyRef.current = true;
@@ -907,7 +874,7 @@ export default function App() {
         setBoot({
           path,
           progress: 14,
-          label: "正在检查是否为 Git 仓库…",
+          label: i18n(bootLoc, "boot.checkingRepo"),
           fromCache: false,
         });
         const isRepo = await api.checkRepository(path);
@@ -924,7 +891,7 @@ export default function App() {
           setBoot({
             path,
             progress: 22,
-            label: "正在初始化仓库…",
+            label: i18n(bootLoc, "boot.initRepo"),
             fromCache: false,
           });
           await api.initRepo(path);
@@ -958,7 +925,7 @@ export default function App() {
           setBoot({
             path,
             progress: 42,
-            label: "正在从缓存恢复…",
+            label: i18n(bootLoc, "boot.fromCache"),
             fromCache: true,
           });
           applyCore(cached.core);
@@ -973,7 +940,7 @@ export default function App() {
           setBoot({
             path,
             progress: 58,
-            label: "正在同步最新状态…",
+            label: i18n(bootLoc, "boot.syncing"),
             fromCache: true,
           });
           try {
@@ -981,21 +948,21 @@ export default function App() {
             setBoot({
               path,
               progress: 92,
-              label: "同步完成，即将进入…",
+              label: i18n(bootLoc, "boot.syncDone"),
               fromCache: true,
             });
           } catch {
             setBoot({
               path,
               progress: 88,
-              label: "同步未完成，将使用缓存进入…",
+              label: i18n(bootLoc, "boot.syncPartial"),
               fromCache: true,
             });
           }
           setBoot({
             path,
             progress: 100,
-            label: "即将进入…",
+            label: i18n(bootLoc, "boot.entering"),
             fromCache: true,
           });
           await sleep(280);
@@ -1009,7 +976,7 @@ export default function App() {
         setBoot({
           path,
           progress: 38,
-          label: "正在读取工作区与分支…",
+          label: i18n(bootLoc, "boot.readWorkspace"),
           fromCache: false,
         });
         const core = await api.getRepoCore(path);
@@ -1017,7 +984,7 @@ export default function App() {
         setBoot({
           path,
           progress: 68,
-          label: "正在加载历史与标签…",
+          label: i18n(bootLoc, "boot.loadHistory"),
           fromCache: false,
         });
         let extras = undefined;
@@ -1033,14 +1000,14 @@ export default function App() {
         setBoot({
           path,
           progress: 92,
-          label: "正在整理界面…",
+          label: i18n(bootLoc, "boot.layout"),
           fromCache: false,
         });
         setRepoPath(path);
         setBoot({
           path,
           progress: 100,
-          label: "完成",
+          label: i18n(bootLoc, "boot.done"),
           fromCache: false,
         });
         await sleep(280);
@@ -1077,6 +1044,10 @@ export default function App() {
       accounts?.github.loggedIn,
       accounts?.gitee.loggedIn,
       applyCore,
+      prefs.extraPaneEnabled,
+      prefs.extraPaneOrder,
+      prefs.defaultExtraPane,
+      prefs.locale,
       prefs.rememberRecent,
       prefs.useRepoCache,
       refresh,
@@ -1116,54 +1087,6 @@ export default function App() {
     setError(null);
     setNotice(null);
   }, [repoPath]);
-
-  const renderRepoTabs = () => {
-    if (openRepos.length === 0) return null;
-    return (
-      <div className="repo-tabs" role="tablist" aria-label="已打开仓库">
-        {openRepos.map((path) => (
-          <div
-            key={path}
-            className={`repo-tab ${path === repoPath ? "active" : ""}`}
-            role="tab"
-            aria-selected={path === repoPath}
-          >
-            <button
-              type="button"
-              className="repo-tab-open"
-              disabled={busy}
-              title={path}
-              onClick={() => {
-                if (path !== repoPath) void openFolder(path);
-              }}
-            >
-              {folderName(path)}
-            </button>
-            <button
-              type="button"
-              className="repo-tab-close"
-              disabled={busy}
-              title="关闭标签"
-              aria-label={`关闭 ${folderName(path)}`}
-              onClick={() => closeRepoTab(path)}
-            >
-              ×
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="repo-tab-add"
-          disabled={busy}
-          title="回到首页，打开或克隆仓库"
-          aria-label="回到首页，打开或克隆仓库"
-          onClick={goHome}
-        >
-          +
-        </button>
-      </div>
-    );
-  };
 
   const updatePrefs = useCallback((patch: Partial<AppPrefs>) => {
     setPrefs((prev) => {
@@ -2333,1255 +2256,29 @@ export default function App() {
     );
   }
 
-  function renderLargeCommitDialog() {
-    if (!largeCommit) return null;
-    const { files, exclude, mode } = largeCommit;
-    const excludeCount = files.filter((f) => exclude[f.path]).length;
-    const keepCount = files.length - excludeCount;
-    return (
-      <div className="modal-mask" onClick={() => setLargeCommit(null)}>
-        <div
-          className="modal sync-modal"
-          onClick={(event) => event.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-          aria-label="大文件检测"
-        >
-          <h3>发现超过 100MB 的文件</h3>
-          <p className="muted">
-            GitHub 等平台通常拒绝单个超过 100MB 的文件。默认会排除它们；取消勾选表示仍要提交该文件。
-          </p>
-          <ul className="large-file-list">
-            {files.map((f) => (
-              <li key={f.path}>
-                <label className="large-file-item">
-                  <input
-                    type="checkbox"
-                    checked={!!exclude[f.path]}
-                    onChange={(e) =>
-                      setLargeCommit((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              exclude: {
-                                ...prev.exclude,
-                                [f.path]: e.target.checked,
-                              },
-                            }
-                          : prev,
-                      )
-                    }
-                  />
-                  <span className="large-file-meta">
-                    <strong title={f.path}>{f.path}</strong>
-                    <span className="muted small">{f.sizeLabel}</span>
-                  </span>
-                  <span className="large-file-tag">
-                    {exclude[f.path] ? "排除" : "仍提交"}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-          <p className="muted small">
-            将排除 {excludeCount} 个，保留提交 {keepCount} 个大文件
-            {mode === "amend" ? "（修改上次提交）" : ""}。
-          </p>
-          <div className="modal-actions">
-            <button type="button" onClick={() => setLargeCommit(null)}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="primary"
-              onClick={() => void confirmLargeCommit()}
-            >
-              {excludeCount === files.length
-                ? "排除后继续"
-                : keepCount > 0
-                  ? "按选择继续"
-                  : "继续提交"}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderUpstreamDialog() {
-    if (!upstreamTarget || !repoPath) return null;
-    const remoteBranchesForRemote = remoteBranches
-      .filter((rb) => rb.remote === upstreamTarget.remote)
-      .map((rb) => rb.branch);
-    const branchOptions = Array.from(
-      new Set([
-        upstreamTarget.remoteBranch,
-        upstreamTarget.localBranch,
-        ...remoteBranchesForRemote,
-      ].filter(Boolean)),
-    );
-    const submit = () => {
-      const remote = upstreamTarget.remote.trim();
-      const branch = upstreamTarget.remoteBranch.trim();
-      if (!remote || !branch) return;
-      const local = upstreamTarget.localBranch;
-      setUpstreamTarget(null);
-      void runAction(
-        () => api.branchSetUpstream(repoPath, remote, branch, local),
-        "正在设置上游…",
-      );
-    };
-    return (
-      <div className="modal-mask" onClick={() => setUpstreamTarget(null)}>
-        <div
-          className="modal sync-modal"
-          onClick={(event) => event.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="upstream-dialog-title"
-        >
-          <h3 id="upstream-dialog-title">设置上游</h3>
-          <p className="muted small">
-            本地分支「{upstreamTarget.localBranch}」跟踪的远程分支：
-          </p>
-          <label className="settings-field">
-            <span>远程</span>
-            <select
-              value={upstreamTarget.remote}
-              onChange={(e) => {
-                const remote = e.target.value;
-                const preferred =
-                  remoteBranches.find(
-                    (rb) =>
-                      rb.remote === remote &&
-                      rb.branch === upstreamTarget.localBranch,
-                  )?.branch ??
-                  remoteBranches.find((rb) => rb.remote === remote)?.branch ??
-                  upstreamTarget.localBranch;
-                setUpstreamTarget((cur) =>
-                  cur
-                    ? { ...cur, remote, remoteBranch: preferred }
-                    : cur,
-                );
-              }}
-              disabled={busy || remotes.length === 0}
-            >
-              {remotes.map((r) => (
-                <option key={r.name} value={r.name}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="settings-field">
-            <span>远程分支</span>
-            <input
-              list="upstream-branch-options"
-              value={upstreamTarget.remoteBranch}
-              onChange={(e) =>
-                setUpstreamTarget((cur) =>
-                  cur ? { ...cur, remoteBranch: e.target.value } : cur,
-                )
-              }
-              placeholder="如 main"
-              disabled={busy}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-            />
-            <datalist id="upstream-branch-options">
-              {branchOptions.map((b) => (
-                <option key={b} value={b} />
-              ))}
-            </datalist>
-          </label>
-          <div className="modal-actions">
-            <button type="button" onClick={() => setUpstreamTarget(null)}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={
-                busy ||
-                !upstreamTarget.remote.trim() ||
-                !upstreamTarget.remoteBranch.trim()
-              }
-              onClick={submit}
-            >
-              确定
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderCloneDialog() {
-    if (!cloneDialog) return null;
-    return (
-      <div className="modal-mask" onClick={() => setCloneDialog(null)}>
-        <div
-          className="modal sync-modal"
-          onClick={(event) => event.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="clone-dialog-title"
-        >
-          <h3 id="clone-dialog-title">克隆仓库</h3>
-          <label className="settings-field">
-            <span>地址</span>
-            <input
-              value={cloneDialog.url}
-              onChange={(e) =>
-                setCloneDialog((cur) =>
-                  cur ? { ...cur, url: e.target.value } : cur,
-                )
-              }
-              placeholder="https://github.com/用户/仓库.git"
-              autoFocus
-            />
-          </label>
-          <label className="settings-field">
-            <span>分支（可选）</span>
-            <input
-              value={cloneDialog.branch}
-              onChange={(e) =>
-                setCloneDialog((cur) =>
-                  cur ? { ...cur, branch: e.target.value } : cur,
-                )
-              }
-              placeholder="默认分支可留空"
-            />
-          </label>
-          <label className="settings-field">
-            <span>浅克隆深度（可选）</span>
-            <input
-              value={cloneDialog.depth}
-              onChange={(e) =>
-                setCloneDialog((cur) =>
-                  cur ? { ...cur, depth: e.target.value } : cur,
-                )
-              }
-              placeholder="例如 1；留空为完整历史"
-              inputMode="numeric"
-            />
-          </label>
-          <div className="modal-actions">
-            <button type="button" onClick={() => setCloneDialog(null)}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={!cloneDialog.url.trim()}
-              onClick={() => void confirmClone()}
-            >
-              选择文件夹并克隆
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderRenameDialog() {
-    if (!renameTarget || !repoPath) return null;
-    const next = renameTarget.value.trim();
-    const canSubmit =
-      next.length > 0 && next !== renameTarget.oldName && !busy;
-    const submit = () => {
-      if (!canSubmit) return;
-      const oldName = renameTarget.oldName;
-      setRenameTarget(null);
-      void runAction(
-        () => api.branchRename(repoPath, oldName, next),
-        "正在重命名分支…",
-      );
-    };
-    return (
-      <div className="modal-mask" onClick={() => setRenameTarget(null)}>
-        <div
-          className="modal sync-modal"
-          onClick={(event) => event.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="rename-branch-title"
-        >
-          <h3 id="rename-branch-title">重命名分支</h3>
-          <p className="muted small">
-            将「{renameTarget.oldName}」重命名为：
-          </p>
-          <input
-            value={renameTarget.value}
-            onChange={(e) =>
-              setRenameTarget((cur) =>
-                cur ? { ...cur, value: e.target.value } : cur,
-              )
-            }
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                submit();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                setRenameTarget(null);
-              }
-            }}
-            placeholder="新分支名"
-            autoFocus
-            onFocus={(e) => e.currentTarget.select()}
-            disabled={busy}
-          />
-          <div className="modal-actions">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setRenameTarget(null)}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={!canSubmit}
-              onClick={submit}
-            >
-              重命名
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderCheckoutDialog() {
-    if (!checkoutTarget || !repoPath) return null;
-    const { commit, branchName } = checkoutTarget;
-    const branch = branchName.trim();
-    const submit = () => {
-      setCheckoutTarget(null);
-      withConfirm(
-        branch
-          ? `从 ${commit.shortHash} 创建并切换到分支「${branch}」？`
-          : `游离检出到 ${commit.shortHash}？当前不在任何分支上。`,
-        () => {
-          void runAction(
-            () =>
-              api.checkoutCommit(repoPath, commit.hash, branch || null),
-            "正在检出…",
-          );
-        },
-      );
-    };
-    return (
-      <div className="modal-mask" onClick={() => setCheckoutTarget(null)}>
-        <div
-          className="modal sync-modal"
-          onClick={(event) => event.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="checkout-commit-title"
-        >
-          <h3 id="checkout-commit-title">检出提交 {commit.shortHash}</h3>
-          <p className="muted">{commit.subject}</p>
-          <p className="muted small">
-            可选：输入新分支名并创建；留空则游离检出。
-          </p>
-          <input
-            value={branchName}
-            onChange={(e) =>
-              setCheckoutTarget((cur) =>
-                cur ? { ...cur, branchName: e.target.value } : cur,
-              )
-            }
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                submit();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                setCheckoutTarget(null);
-              }
-            }}
-            placeholder="新分支名（可留空）"
-            autoFocus
-            disabled={busy}
-          />
-          <div className="modal-actions">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setCheckoutTarget(null)}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={busy}
-              onClick={submit}
-            >
-              {branch ? "创建并检出" : "游离检出"}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderResetDialog() {
-    if (!resetTarget || !repoPath) return null;
-    const short = resetTarget.shortHash;
-    const subject = resetTarget.subject;
-    const runReset = (mode: "soft" | "mixed" | "hard") => {
-      void (async () => {
-        if (mode === "hard") {
-          const ok = await confirmAction(
-            `硬重置到 ${short}？\n工作区和暂存区都会回到该提交，未提交改动将丢失，且无法用本工具恢复。`,
-            { title: "硬重置", danger: true, confirmLabel: "硬重置" },
-          );
-          if (!ok) return;
-        }
-        setResetTarget(null);
-        void runAction(
-          () => api.resetCommit(repoPath, resetTarget.hash, mode),
-          mode === "hard"
-            ? "正在硬重置…"
-            : mode === "soft"
-              ? "正在软重置…"
-              : "正在混合重置…",
-        );
-      })();
-    };
-    return (
-      <div className="modal-mask" onClick={() => setResetTarget(null)}>
-        <div
-          className="modal sync-modal"
-          onClick={(event) => event.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-        >
-          <h3>重置到提交 {short}</h3>
-          <p className="muted">{subject}</p>
-          <p className="muted small">当前分支会指到该提交。请选择重置方式：</p>
-          <div className="sync-choices">
-            <button
-              type="button"
-              className="primary sync-choice"
-              disabled={busy}
-              onClick={() => runReset("soft")}
-            >
-              <strong>软重置</strong>
-              <span className="muted small">提交回退，改动仍在暂存区（最安全）</span>
-            </button>
-            <button
-              type="button"
-              className="sync-choice"
-              disabled={busy}
-              onClick={() => runReset("mixed")}
-            >
-              <strong>混合重置</strong>
-              <span className="muted small">提交回退，改动回到未暂存（默认 git reset）</span>
-            </button>
-            <button
-              type="button"
-              className="danger sync-choice"
-              disabled={busy}
-              onClick={() => runReset("hard")}
-            >
-              <strong>硬重置</strong>
-              <span className="muted small">提交与文件都回到该版本，未提交改动会丢弃</span>
-            </button>
-          </div>
-          <div className="modal-actions">
-            <button type="button" disabled={busy} onClick={() => setResetTarget(null)}>
-              取消
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderPublishDialog() {
-    if (!publishDialog) return null;
-    const ghOk = Boolean(accounts?.github.loggedIn);
-    const geOk = Boolean(accounts?.gitee.loggedIn);
-    return (
-      <div className="modal-mask" onClick={() => setPublishDialog(null)}>
-        <div
-          className="modal sync-modal"
-          onClick={(event) => event.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-        >
-          <h3>创建远程仓库</h3>
-          <p className="muted">
-            本地已初始化。可同时在 GitHub / Gitee 建空仓库并写入远程地址（需已登录）。
-          </p>
-          <label className="field-block">
-            <span>仓库名</span>
-            <input
-              value={publishDraft.name}
-              onChange={(e) =>
-                setPublishDraft((d) => ({ ...d, name: e.target.value }))
-              }
-              disabled={busy}
-              spellCheck={false}
-            />
-          </label>
-          <div className="publish-checks">
-            <label>
-              <input
-                type="checkbox"
-                checked={publishDraft.toGithub}
-                disabled={busy || !ghOk}
-                onChange={(e) =>
-                  setPublishDraft((d) => ({ ...d, toGithub: e.target.checked }))
-                }
-              />
-              GitHub{ghOk ? "" : "（未登录）"}
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={publishDraft.toGitee}
-                disabled={busy || !geOk}
-                onChange={(e) =>
-                  setPublishDraft((d) => ({ ...d, toGitee: e.target.checked }))
-                }
-              />
-              Gitee{geOk ? "" : "（未登录）"}
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={publishDraft.privateRepo}
-                disabled={busy}
-                onChange={(e) =>
-                  setPublishDraft((d) => ({
-                    ...d,
-                    privateRepo: e.target.checked,
-                  }))
-                }
-              />
-              私有仓库
-            </label>
-          </div>
-          <div className="modal-actions">
-            <button type="button" disabled={busy} onClick={() => setPublishDialog(null)}>
-              稍后
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={
-                busy ||
-                !publishDraft.name.trim() ||
-                (!(publishDraft.toGithub && ghOk) &&
-                  !(publishDraft.toGitee && geOk))
-              }
-              onClick={() => {
-                const target = publishDialog.path;
-                const name = publishDraft.name.trim();
-                const toGithub = publishDraft.toGithub && ghOk;
-                const toGitee = publishDraft.toGitee && geOk;
-                if (!ensureFeature("publishRemote")) return;
-                if (!toGithub && !toGitee) {
-                  if (!ghOk && !geOk) {
-                    promptPlatformLogin("github", "创建远程仓库");
-                  }
-                  return;
-                }
-                if (toGithub && !requirePlatformLogin("github", "创建 GitHub 仓库"))
-                  return;
-                if (toGitee && !requirePlatformLogin("gitee", "创建 Gitee 仓库"))
-                  return;
-                setPublishDialog(null);
-                void runAction(
-                  () =>
-                    api.publishRemotes(target, name, {
-                      toGithub,
-                      toGitee,
-                      privateRepo: publishDraft.privateRepo,
-                    }),
-                  "正在创建远程仓库…",
-                );
-              }}
-            >
-              创建
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderSyncDialog() {
-    if (!syncDialog || !repoPath) return null;
-    const unrelated = syncDialog === "unrelated";
-    return (
-      <div className="modal-mask" onClick={() => setSyncDialog(null)}>
-        <div
-          className="modal sync-modal"
-          onClick={(event) => event.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-        >
-          <h3>{unrelated ? "本地与远程历史不一致" : "推送被拒绝"}</h3>
-          <p className="muted">
-            {unrelated
-              ? "两边没有共同祖先（常见于本地 init 过，GitHub 上也单独建过仓库）。请选择如何处理："
-              : "远程有本地还没有的提交。请选择如何处理："}
-          </p>
-          <div className="sync-choices">
-            {unrelated ? (
-              <>
-                <button
-                  type="button"
-                  className="primary sync-choice"
-                  disabled={busy}
-                  onClick={() => {
-                    setSyncDialog(null);
-                    void runAction(async () => {
-                      const merged = await api.pull(repoPath, true);
-                      try {
-                        const pushed = await api.push(repoPath, false);
-                        return `${merged}\n${pushed}`;
-                      } catch {
-                        return `${merged}\n合并完成。若有冲突请先处理，然后再点「推送」。`;
-                      }
-                    }, "正在合并两边历史…");
-                  }}
-                >
-                  <strong>保留两边内容</strong>
-                  <span className="muted small">
-                    合并互不相关的历史并尝试推送；若有冲突，可在界面里继续或放弃
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="danger sync-choice"
-                  disabled={busy}
-                  onClick={() => {
-                    if (!ensureFeature("push") || !ensureFeature("forcePush"))
-                      return;
-                    withConfirm(
-                      "将用本地提交覆盖远程，远程多出来的提交会丢失。确定继续？",
-                      () => {
-                        setSyncDialog(null);
-                        void runAction(
-                          () =>
-                            api.push(repoPath, true, null, activePushRemote),
-                          "正在强制推送…",
-                        );
-                      },
-                    );
-                  }}
-                >
-                  <strong>只用本地，覆盖远程</strong>
-                  <span className="muted small">强制推送，远程旧内容会被替换</span>
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="primary sync-choice"
-                  disabled={busy}
-                  onClick={() => {
-                    setSyncDialog(null);
-                    void runAction(async () => {
-                      await api.pull(repoPath);
-                      return api.push(repoPath, false, null, activePushRemote);
-                    }, "正在拉取并推送…");
-                  }}
-                >
-                  <strong>先拉取再推送</strong>
-                  <span className="muted small">把远程改动合进来，然后再推送（推荐）</span>
-                </button>
-                <button
-                  type="button"
-                  className="danger sync-choice"
-                  disabled={busy}
-                  onClick={() => {
-                    if (!ensureFeature("push") || !ensureFeature("forcePush"))
-                      return;
-                    withConfirm(
-                      "将用本地提交覆盖远程，远程多出来的提交会丢失。确定继续？",
-                      () => {
-                        setSyncDialog(null);
-                        void runAction(
-                          () =>
-                            api.push(repoPath, true, null, activePushRemote),
-                          "正在强制推送…",
-                        );
-                      },
-                    );
-                  }}
-                >
-                  <strong>强制推送，覆盖远程</strong>
-                  <span className="muted small">仅在确定不需要远程提交时使用</span>
-                </button>
-              </>
-            )}
-          </div>
-          <div className="modal-actions">
-            <button type="button" disabled={busy} onClick={() => setSyncDialog(null)}>
-              取消
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderSshPanel(provider: AuthProvider) {
-    if (provider !== "github" && provider !== "gitee") return null;
-    const label = provider === "github" ? "GitHub" : "Gitee";
-    const keysUrl =
-      provider === "github"
-        ? "https://github.com/settings/keys"
-        : "https://gitee.com/profile/sshkeys";
-    return (
-      <div className="auth-ssh-block">
-        <div className="auth-token-head">
-          <span>SSH 密钥（设一次即可）</span>
-          <button
-            type="button"
-            className="linkish"
-            disabled={busy}
-            onClick={() => void refreshSsh()}
-          >
-            刷新
-          </button>
-        </div>
-        <p className="muted small">
-          {sshStatus?.tip ??
-            "检测本机 ~/.ssh 公钥；添加到平台后可用 git@ 地址推拉。"}
-        </p>
-        {sshStatus?.keys?.length ? (
-          <ul className="auth-ssh-keys">
-            {sshStatus.keys.map((k) => (
-              <li key={k.path}>
-                <code className="auth-ssh-path">{k.path}</code>
-                <span className="muted small">{k.fingerprint}</span>
-                <div className="auth-method-row">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      void navigator.clipboard.writeText(k.publicKey);
-                      setNotice("已复制公钥");
-                    }}
-                  >
-                    复制公钥
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted small">未找到 id_ed25519 / id_rsa 公钥。</p>
-        )}
-        <div className="auth-method-row">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void (async () => {
-    setBusy(true);
-    setError(null);
-                try {
-                  const next = await api.authSshGenerate();
-                  setSshStatus(next);
-                  setNotice("已生成 ed25519 密钥，请复制公钥添加到平台");
-    } catch (e) {
-      setError(failureLine(e));
-                } finally {
-      setBusy(false);
-    }
-              })()
-            }
-          >
-            生成 ed25519 密钥
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void openUrl(keysUrl)}
-          >
-            打开 {label} SSH 设置
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void (async () => {
-                setBusy(true);
-                setError(null);
-                setSshFeedback({
-                  ok: null,
-                  text: `正在测试 ${label} SSH（最多约 20 秒）…`,
-                });
-                try {
-                  const result = await api.authSshTest(provider);
-                  const text =
-                    result.message.trim() ||
-                    (result.ok ? "SSH 认证成功" : "SSH 未通过");
-                  setSshFeedback({ ok: result.ok, text });
-                  if (result.ok) setNotice(text);
-                  else setError(text);
-                } catch (e) {
-                  const text = failureLine(e);
-                  setSshFeedback({ ok: false, text });
-                  setError(text);
-                } finally {
-                  setBusy(false);
-                }
-              })()
-            }
-          >
-            测试 SSH
-          </button>
-        </div>
-        {sshFeedback && (
-          <p
-            className={
-              sshFeedback.ok === null
-                ? "auth-ssh-feedback is-pending"
-                : sshFeedback.ok
-                  ? "auth-ssh-feedback is-ok"
-                  : "auth-ssh-feedback is-bad"
-            }
-            role="status"
-          >
-            {sshFeedback.text}
-          </p>
-        )}
-      </div>
-    );
-  }
-
-  function renderProviderAuth(provider: AuthProvider) {
-    const account = accounts?.[provider];
-    const draft = drafts[provider];
-    const label = provider === "github" ? "GitHub" : "Gitee";
-    const tokenDocUrl =
-      provider === "github"
-        ? "https://github.com/settings/tokens"
-        : "https://gitee.com/profile/personal_access_tokens";
-    const oauthDocUrl =
-      provider === "github"
-        ? "https://github.com/settings/developers"
-        : "https://gitee.com/oauth/applications";
-    const scopeHint =
-      provider === "github"
-        ? "权限：经典 Token 勾选 repo；细粒度 Token 需对应仓库的 Contents 读写。"
-        : "权限：私人令牌勾选 projects（以及需要的仓库权限）。";
-    const showLogin = !account?.loggedIn || addingAccount;
-    const savedAccounts = account?.accounts ?? [];
-
-      return (
-      <div className="auth-login-panel">
-        {account?.loggedIn && !addingAccount && (
-          <div className="auth-logged-in">
-            <div className="github-user auth-user-card">
-          {account.avatarUrl ? (
-            <img src={account.avatarUrl} alt="" className="github-avatar" />
-          ) : (
-            <div className="github-avatar placeholder" />
-          )}
-          <div className="github-user-meta">
-            <strong>{account.login}</strong>
-                {account.name && (
-                  <span className="muted small">{account.name}</span>
-                )}
-                <span className="muted small">凭据已写入系统 Git Credential</span>
-          </div>
-          <button
-            type="button"
-                className="auth-logout-btn"
-            disabled={busy}
-            onClick={() => void logoutProvider(provider)}
-          >
-            退出
-          </button>
-        </div>
-            {savedAccounts.length > 1 && (
-              <div className="auth-account-list">
-                <span className="muted small">已保存账号</span>
-                {savedAccounts.map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    className={a.active ? "auth-account-item active" : "auth-account-item"}
-                    disabled={busy || a.active}
-                    onClick={() => void switchAccount(provider, a.id)}
-                  >
-                    {a.avatarUrl ? (
-                      <img src={a.avatarUrl} alt="" />
-                    ) : (
-                      <span className="auth-account-dot" />
-                    )}
-                    <span>{a.login}</span>
-                    {a.active && <em>当前</em>}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button
-              type="button"
-              className="auth-add-account"
-              disabled={busy}
-              onClick={() => {
-                setAddingAccount(true);
-                setError(null);
-              }}
-            >
-              添加账号
-            </button>
-            {renderSshPanel(provider)}
-          </div>
-        )}
-
-        {showLogin && (
-          <>
-            {addingAccount && account?.loggedIn && (
-          <button
-            type="button"
-                className="linkish auth-cancel-add"
-            disabled={busy}
-                onClick={() => {
-                  stopDevicePoll();
-                  setDeviceFlow(null);
-                  setAddingAccount(false);
-                }}
-              >
-                取消添加，返回当前账号
-              </button>
-            )}
-            {account?.sessionExpired && (
-              <p className="auth-expired">{label} 登录已失效，请重新登录。</p>
-            )}
-            <p className="muted small auth-storage-hint">
-              登录成功后会写入本机 Git 凭据；启动时与推拉失败时会自动同步。OAuth Client
-              配置保存一次即可复用
-              {account?.usingBuiltinOauth ? "（当前可用内置 Client）" : ""}。
-            </p>
-
-            <div className="auth-method-list" role="group" aria-label="登录方式">
-              <button
-                type="button"
-                className="auth-method-card is-recommend"
-                disabled={busy}
-                onClick={() => void loginWithGitManager(provider)}
-              >
-                <span className="auth-method-mark" aria-hidden>
-                  Git
-                </span>
-                <span className="auth-method-text">
-                  <strong>
-            用 Git 登录
-                    <em>推荐</em>
-                  </strong>
-                  <span>
-                    {provider === "github"
-                      ? "打开系统凭据管理器，用浏览器完成授权"
-                      : "读取或填写 Gitee 凭据（密码处填私人令牌）"}
-                  </span>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="auth-method-card"
-                disabled={busy}
-                onClick={() => void loginWithBrowser(provider)}
-              >
-                <span className="auth-method-mark" aria-hidden>
-                  Web
-                </span>
-                <span className="auth-method-text">
-                  <strong>浏览器登录</strong>
-                  <span>需 Client ID + Secret（可配置一次）</span>
-                </span>
-              </button>
-              {provider === "github" && (
-                <button
-                  type="button"
-                  className="auth-method-card"
-                  disabled={busy || !!deviceFlow}
-                  onClick={() => void loginWithDevice()}
-                >
-                  <span className="auth-method-mark" aria-hidden>
-                    码
-                  </span>
-                  <span className="auth-method-text">
-                    <strong>设备码登录</strong>
-                    <span>只需 Client ID，在另一设备浏览器输入代码</span>
-                  </span>
-          </button>
-        )}
-            </div>
-
-            {provider === "github" && deviceFlow && (
-              <div className="auth-device-panel">
-                <p className="muted small">
-                  打开{" "}
-                  <button
-                    type="button"
-                    className="linkish"
-                    onClick={() => void openUrl(deviceFlow.verificationUri)}
-                  >
-                    {deviceFlow.verificationUri}
-                  </button>
-                  ，输入下方代码完成授权。
-                </p>
-                <p className="device-code">{deviceFlow.userCode}</p>
-                <div className="auth-method-row">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      void navigator.clipboard.writeText(deviceFlow.userCode);
-                      setNotice("已复制设备码");
-                    }}
-                  >
-                    复制代码
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      stopDevicePoll();
-                      setDeviceFlow(null);
-                      setDeviceStatus("");
-                      setNotice(null);
-                    }}
-                  >
-                    取消
-                  </button>
-                </div>
-                {deviceStatus && (
-                  <p className="muted small">{deviceStatus}</p>
-                )}
-              </div>
-            )}
-
-            <div className="auth-token-block">
-              <div className="auth-token-head">
-          <span>Access Token</span>
-                <button
-                  type="button"
-                  className="linkish"
-                  disabled={busy}
-                  onClick={() => void openUrl(tokenDocUrl)}
-                >
-                  如何获取
-                </button>
-              </div>
-              <p className="muted small">{scopeHint}</p>
-              <div className="auth-token-row">
-          <input
-                  type={draft.showToken ? "text" : "password"}
-            value={draft.token}
-                  onChange={(e) =>
-                    updateDraft(provider, { token: e.target.value })
-                  }
-                  onPaste={(e) => {
-                    const text = e.clipboardData.getData("text").trim();
-                    if (!text) return;
-                    e.preventDefault();
-                    updateDraft(provider, { token: text });
-                    void loginWithToken(provider, text);
-                  }}
-            placeholder={
-              provider === "github"
-                ? "ghp_… / github_pat_…"
-                : "Gitee 私人令牌"
-            }
-            disabled={busy}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void loginWithToken(provider);
-            }}
-          />
-        <button
-          type="button"
-                  className="auth-toggle-vis"
-                  disabled={busy}
-                  onClick={() =>
-                    updateDraft(provider, { showToken: !draft.showToken })
-                  }
-                >
-                  {draft.showToken ? "隐藏" : "显示"}
-                </button>
-                <button
-                  type="button"
-                  className="primary auth-token-login"
-          disabled={busy || !draft.token.trim()}
-          onClick={() => void loginWithToken(provider)}
-        >
-          用 Token 登录
-        </button>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="linkish auth-oauth-toggle"
-              disabled={busy}
-              onClick={() =>
-                updateDraft(provider, { showOauth: !draft.showOauth })
-              }
-            >
-              {draft.showOauth
-                ? "收起 OAuth 应用配置"
-                : account?.oauthReady
-                  ? "OAuth 已就绪（可改配置）"
-                  : "配置 OAuth（设备码只需 Client ID，浏览器还需 Secret）"}
-            </button>
-            {draft.showOauth && (
-              <div className="auth-oauth-fields">
-                <p className="muted small">
-                  在 {label} 创建 OAuth 应用并保存一次即可。设备码登录只需 Client
-                  ID；浏览器登录还需 Secret。回调地址在点「浏览器登录」时由本机端口自动生成。
-                  <button
-                    type="button"
-                    className="linkish"
-                    disabled={busy}
-                    onClick={() => void openUrl(oauthDocUrl)}
-                  >
-                    打开开发者设置
-                  </button>
-                </p>
-                <label className="settings-field">
-                  <span>Client ID</span>
-                  <input
-                    value={draft.clientId}
-                    onChange={(e) =>
-                      updateDraft(provider, { clientId: e.target.value })
-                    }
-                    disabled={busy}
-                    placeholder="OAuth Client ID"
-                  />
-                </label>
-                <label className="settings-field">
-                  <span>Client Secret</span>
-                  <input
-                    type="password"
-                    value={draft.clientSecret}
-                    onChange={(e) =>
-                      updateDraft(provider, { clientSecret: e.target.value })
-                    }
-                    disabled={busy}
-                    placeholder="浏览器登录需要；设备码可留空"
-                  />
-                </label>
-                <button
-                  type="button"
-                  disabled={busy || !draft.clientId.trim()}
-                  onClick={() =>
-                    void (async () => {
-                      try {
-                        const status = await api.authSaveOauthConfig(
-                          provider,
-                          draft.clientId.trim(),
-                          draft.clientSecret.trim(),
-                        );
-                        applyAccount(status);
-                        setNotice(`已保存 ${label} OAuth 配置`);
-                      } catch (e) {
-                        setError(failureLine(e));
-                      }
-                    })()
-                  }
-                >
-                  保存 OAuth 配置
-                </button>
-              </div>
-            )}
-
-            {!account?.loggedIn && renderSshPanel(provider)}
-          </>
-        )}
-      </div>
-    );
-  }
-
-  function renderFloatingToasts() {
-    if (!notice && !error) return null;
-    return (
-      <div className="toast-stack" aria-live="polite">
-        {notice && (
-          <button
-            type="button"
-            className={`toast toast-notice${noticeSticky ? " is-sticky" : ""}`}
-            title={
-              noticeSticky
-                ? `${notice}（点击关闭，不会自动消失）`
-                : `${notice}（点击关闭）`
-            }
-            onClick={() => setNotice(null)}
-          >
-            <span className="toast-mark" aria-hidden>
-              {noticeSticky ? "!" : "i"}
-            </span>
-            <span className="toast-body">{notice}</span>
-            <span className="toast-dismiss" aria-hidden>
-              ×
-            </span>
-          </button>
-        )}
-        {error && (
-          <div className="toast toast-error">
-            <span className="toast-mark" aria-hidden>
-              !
-            </span>
-            <div className="toast-error-text">
-              <span className="toast-body">
-                {error}
-                {authHint ? (
-                  <button
-                    type="button"
-                    className="toast-login-link"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openSettingsAuth(authHint);
-                    }}
-                  >
-                    登录
-                  </button>
-                ) : null}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="toast-dismiss-btn"
-              aria-label="关闭"
-              onClick={() => {
-                setError(null);
-                setAuthHint(null);
-              }}
-            >
-              ×
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  }
+  const floatingToasts = (
+    <FloatingToasts
+      notice={notice}
+      noticeSticky={noticeSticky}
+      error={error}
+      authHint={authHint}
+      onDismissNotice={() => setNotice(null)}
+      onDismissError={() => {
+        setError(null);
+        setAuthHint(null);
+      }}
+      onOpenAuth={openSettingsAuth}
+    />
+  );
 
   if (!repoPath) {
     return (
       <>
-        {renderFloatingToasts()}
+        {floatingToasts}
         <WindowChrome
           overlay={Boolean(wallpaperUrl) || Boolean(boot)}
           version={appVersion}
+          locale={prefs.locale || "zh-CN"}
           themeStyle={prefs.themeStyle}
           updateAvailable={Boolean(
             updateInfo?.updateAvailable &&
@@ -3597,6 +2294,7 @@ export default function App() {
             progress={boot.progress}
             label={boot.label}
             fromCache={boot.fromCache}
+            locale={prefs.locale || "zh-CN"}
             wallpaperUrl={wallpaperUrl}
             wallpaperKind={prefs.wallpaperKind}
             themeStyle={prefs.themeStyle}
@@ -3621,14 +2319,10 @@ export default function App() {
             </div>
           )}
         <div className="welcome-card">
-          <ThemeBrandIcon
-            styleId={prefs.themeStyle}
-            size={72}
-            className="brand-mark"
-          />
+          <QingzhiBrandMark size={72} className="brand-mark" />
           <h1>青枝</h1>
           <p className="muted">
-            打开本地项目，用图形界面完成日常 Git：改动、提交、分支与推拉。
+            {i18n(prefs.locale || "zh-CN", "welcome.tagline")}
           </p>
           {gitInfo ? (
             <p className="git-meta">
@@ -3637,7 +2331,9 @@ export default function App() {
               <span className="muted small">{gitInfo.path}</span>
             </p>
           ) : (
-            <p className="muted">正在检测 Git。如果没有安装，会自动安装完整版 Git for Windows。</p>
+            <p className="muted">
+              {i18n(prefs.locale || "zh-CN", "welcome.detectingGit")}
+            </p>
           )}
           <div className="welcome-actions">
             <button type="button" className="primary" onClick={pickFolder} disabled={busy || !gitInfo}>
@@ -3646,6 +2342,24 @@ export default function App() {
             <button type="button" onClick={() => openSettings()} disabled={busy}>
               {i18n(prefs.locale || "zh-CN", "welcome.settings")}
             </button>
+            <ThemeToolbarMenu
+              themeStyle={prefs.themeStyle}
+              locale={prefs.locale || "zh-CN"}
+              disabled={busy}
+              align="left"
+              onSelect={(id: ThemeStyleId) => {
+                updatePrefs({
+                  themeStyle: id,
+                  themePalette:
+                    id === "custom"
+                      ? prefs.themePalette === "custom"
+                        ? "custom"
+                        : prefs.themePalette
+                      : "a",
+                });
+              }}
+              onOpenAppearance={() => openSettings("appearance")}
+            />
             <button type="button" onClick={() => setShowHelp(true)} disabled={busy}>
               {i18n(prefs.locale || "zh-CN", "welcome.help")}
             </button>
@@ -3659,7 +2373,7 @@ export default function App() {
           {recent.length > 0 && (
             <div className="recent">
               <div className="recent-header">
-              <h2>最近打开</h2>
+              <h2>{i18n(prefs.locale || "zh-CN", "welcome.recent")}</h2>
                 <div className="row-actions">
                   {Object.values(recentExists).some((ok) => ok === false) && (
                     <button
@@ -3671,7 +2385,7 @@ export default function App() {
                         setRecent(pruneRecent(keep));
                       }}
                     >
-                      清理失效
+                      {i18n(prefs.locale || "zh-CN", "welcome.pruneMissing")}
                     </button>
                   )}
                   <button
@@ -3684,7 +2398,7 @@ export default function App() {
                       })
                     }
                   >
-                    清空
+                    {i18n(prefs.locale || "zh-CN", "welcome.clearRecent")}
                   </button>
                 </div>
               </div>
@@ -3708,15 +2422,17 @@ export default function App() {
                       >
                         <span className="recent-path">{p}</span>
                         {missing ? (
-                          <span className="recent-badge">失效</span>
+                          <span className="recent-badge">
+                            {i18n(prefs.locale || "zh-CN", "welcome.missing")}
+                          </span>
                         ) : null}
                       </button>
                       <button
                         type="button"
                         className="recent-remove"
                         disabled={busy}
-                        title="从列表移除"
-                        aria-label="从列表移除"
+                        title={i18n(prefs.locale || "zh-CN", "welcome.removeRecent")}
+                        aria-label={i18n(prefs.locale || "zh-CN", "welcome.removeRecent")}
                         onClick={() => setRecent(removeRecent(p))}
                       >
                         ×
@@ -3769,6 +2485,7 @@ export default function App() {
           <div className="welcome-terminal">
             <Terminal
               text={terminal}
+              locale={prefs.locale || "zh-CN"}
               onClear={() => setTerminal("")}
               wallpaperUrl={terminalWallpaperUrl}
               wallpaperKind={prefs.terminalWallpaperKind}
@@ -3777,208 +2494,10 @@ export default function App() {
           </div>
         </div>
         {showSettings && renderSettings()}
-        {showHelp && renderHelp()}
+        {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
         {/* about moved into settings */}
       </div>
       </>
-    );
-  }
-
-  function renderHelp() {
-    return (
-      <div className="modal-mask" onClick={() => setShowHelp(false)}>
-        <div
-          className="modal help-modal"
-          onClick={(event) => event.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-        >
-          <h3>青枝 · 全部操作说明</h3>
-          <div className="help-body">
-            <h4>欢迎页</h4>
-            <ul>
-              <li>打开文件夹：打开本地项目；非仓库时可初始化（默认分支 main）。</li>
-              <li>克隆：填写地址后可选分支 / 浅克隆深度，再选空文件夹克隆并打开。</li>
-              <li>最近打开：再开仓库；× 移除单项；可清空 / 清理失效路径。</li>
-            </ul>
-            <h4>工具栏</h4>
-            <ul>
-              <li>打开 / 刷新：换项目或重新读取状态（F5、Ctrl+R）。</li>
-              <li>关于：在设置 → 关于中查看版本、检查更新、下载安装。</li>
-              <li>下方「Release」页：管理 GitHub Release 附件（上传/删除安装包）。</li>
-              <li>克隆 · 拉取 · 推送：三个独立按钮，避免挤在一组。</li>
-              <li>拉取 ▾：合并 / 变基拉取，以及「仅获取」（不改本地）；Ctrl+Shift+L。</li>
-              <li>推送 ▾：推送到指定远程 / 同步另一平台 / 强制推送；Ctrl+Shift+P。</li>
-              <li>同步方式：设置里可选「应用内同步」或「GitHub Actions 双向镜像」。</li>
-              <li>↑↓ 数字：相对远程超前 / 落后的提交数。</li>
-            </ul>
-            <h4>改动与提交</h4>
-            <ul>
-              <li>筛选：按路径、冲突、未跟踪过滤。</li>
-              <li>暂存 / 全部暂存（Ctrl+S）：放入暂存区；取消：移出暂存区。</li>
-              <li>放弃：丢弃工作区修改或删除未跟踪文件（需确认）。</li>
-              <li>忽略：写入 .gitignore；历史：查看单文件提交记录。</li>
-              <li>差异页「暂存此块 / 取消此块 / 放弃此块」：按改动块操作。</li>
-              <li>提交（Ctrl+Enter）：用已暂存文件创建提交（需名字邮箱）。</li>
-              <li>修改上次：改写最近未推送提交；撤销上次：去掉该提交，改动回暂存区。</li>
-            </ul>
-            <h4>分支</h4>
-            <ul>
-              <li>点击分支：切换；新建：创建并切过去；重命名；清理未跟踪文件。</li>
-              <li>删除：删本地分支；未合并时会询问是否强制删除；当前分支可「设上游」。</li>
-              <li>合并：把所选分支并入当前；变基：把当前接到所选分支之后（改写历史）。</li>
-              <li>远程检出 / 删除：基于远程建本地分支，或删除远程分支。</li>
-              <li>冲突时（合并/拣选/变基/还原）：编辑并暂存 →「继续」；或「放弃」中止。</li>
-            </ul>
-            <h4>历史 / 储藏 / 标签 / 终端</h4>
-            <ul>
-              <li>历史：搜索提交；拣选 / 还原 / 检出 / 重置；可比较两个引用。</li>
-              <li>储藏：查看、应用、弹出或丢弃；可选含未跟踪文件。</li>
-              <li>标签：创建（可填附注）、推送、推送全部、删本地、删远程。</li>
-              <li>终端（默认页）：显示界面对应的 git 输出，也可手输命令。</li>
-            </ul>
-            <h4>设置（全屏）</h4>
-            <ul>
-              <li>账号登录 / 身份与远程 / 外观 / 行为 / 布局 / 语言 / 网络 / 重置 / 关于。</li>
-              <li>外观：主题风格、配色、加载页/终端背景；行为：最近打开、提交图、缓存、同步方式、Release 仓库；布局：右侧页签。</li>
-              <li>网络：GitHub 克隆镜像与 Hosts 片段；语言：中文 / English，可添加自定义语言代码。</li>
-            </ul>
-            <h4>多仓库与安全</h4>
-            <ul>
-              <li>顶部标签切换多个仓库；× 关闭标签（不删磁盘）。</li>
-              <li>硬重置、强制推送、删远程分支/标签会有确认，请谨慎。</li>
-              <li>操作过久时界面会自动恢复，可看终端或点刷新。</li>
-            </ul>
-            <p className="muted small">
-              更完整的表格说明见安装目录中的《使用说明书.md》。
-            </p>
-          </div>
-          <div className="modal-actions">
-            <button type="button" className="primary" onClick={() => setShowHelp(false)}>
-              关闭
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderWallpaperEnginePicker() {
-    if (!wePickerSlot) return null;
-    const slot = wePickerSlot;
-    // Dynamic = real video only. GIF scene previews are low-res and look muddy fullscreen.
-    const isMotionItem = (w: { kind: string }) => w.kind === "video";
-    const filtered = weWallpapers.filter((w) => {
-      if (slot === "terminal") return true;
-      if (loadWpMode === "dynamic") return isMotionItem(w);
-      return !isMotionItem(w);
-    });
-    return (
-      <div
-        className="we-picker-mask"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (!weApplyBusy) setWePickerSlot(null);
-        }}
-      >
-        <div
-          className="modal we-picker-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Wallpaper Engine 图库"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="we-picker-head">
-            <div>
-              <h3>Wallpaper Engine</h3>
-            <p className="muted small">
-                {slot === "terminal"
-                  ? "选择壁纸用作终端背景"
-                  : loadWpMode === "dynamic"
-                    ? "动态：仅含真实视频（mp4/webm）。场景 GIF 预览较糊，请用静态高清图"
-                    : "静态：高清静图（场景类会尽量解出宽幅图，不用糊的 GIF 预览）"}
-              </p>
-            </div>
-            <div className="row-actions">
-              <button
-                type="button"
-                disabled={weWpBusy || weApplyBusy}
-                onClick={() => void refreshWallpaperEngine()}
-              >
-                {weWpBusy ? "刷新中…" : "刷新"}
-              </button>
-              <button
-                type="button"
-                disabled={weApplyBusy}
-                onClick={() => setWePickerSlot(null)}
-              >
-                关闭
-              </button>
-            </div>
-          </div>
-          {weApplyBusy && (
-            <p className="muted small we-picker-status">正在应用壁纸…</p>
-          )}
-          {weWpBusy && filtered.length === 0 ? (
-            <div className="we-picker-empty">正在读取 Wallpaper Engine 库…</div>
-          ) : filtered.length === 0 ? (
-            <div className="we-picker-empty">
-              {slot === "load" && loadWpMode === "dynamic"
-                ? "库中没有可用视频壁纸。场景动图请到「静态壁纸」选高清图，或点「本地文件」选视频。"
-                : slot === "load"
-                  ? "当前没有静态壁纸。"
-                  : "未找到可用壁纸。请确认已安装 Wallpaper Engine 并订阅了创意工坊内容。"}
-            </div>
-          ) : (
-            <div className="we-picker-grid">
-              {filtered.map((w) => {
-                let preview = "";
-                try {
-                  preview = convertFileSrc(w.previewPath || w.path);
-                } catch {
-                  preview = "";
-                }
-                return (
-                  <button
-                    key={w.projectDir || w.path}
-                    type="button"
-                    className="we-picker-item"
-                    title={`${w.label} · ${w.weType} · ${w.source}`}
-                    disabled={busy || weApplyBusy}
-                    onClick={() => void applyWallpaperEngineItem(w, slot)}
-                  >
-                    <span className="we-picker-thumb">
-                      {preview ? (
-                        <img
-                          src={preview}
-                          alt=""
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                        />
-                      ) : (
-                        <span className="muted small">无预览</span>
-                      )}
-                    </span>
-                    <span className="we-picker-meta">
-                      <span className="we-picker-title">{w.label}</span>
-                      <span className="we-picker-tag">
-                        {w.kind === "video"
-                          ? "视频"
-                          : w.weType === "web"
-                            ? "网页"
-                            : w.weType === "scene"
-                              ? "场景"
-                              : "静态"}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
     );
   }
 
@@ -4059,1412 +2578,316 @@ export default function App() {
 
             <div className="settings-pane">
               {settingsPage === "appearance" && (
-          <section className="settings-section">
-                  <div className="settings-pane-intro">
-                    <h4>外观</h4>
-            <p className="muted small">
-                      主题决定气质与特效，配色决定色板，背景单独设置加载页与终端。
-                    </p>
-                  </div>
-
-                  <div className="settings-card">
-                    <h5>主题</h5>
-                    <p className="muted small" style={{ marginTop: 0 }}>
-                      青枝无特效；其他风格含专属图标、指针拖尾、点击涟漪与页面动效。
-                    </p>
-                    <div
-                      className="theme-style-grid"
-                      role="listbox"
-                      aria-label="主题风格"
-                    >
-                      {THEME_STYLES.map((style) => {
-                        const active = prefs.themeStyle === style.id;
-                        return (
-              <button
-                            key={style.id}
-                type="button"
-                            role="option"
-                            aria-selected={active}
-                            className={`theme-style-card${active ? " is-active" : ""}`}
-                            onClick={() => {
-                              const keep =
-                                prefs.themePalette === "custom"
-                                  ? "custom"
-                                  : prefs.themePalette;
-                              updatePrefs({
-                                themeStyle: style.id,
-                                themePalette: keep,
-                              });
-                            }}
-                          >
-                            <span
-                              className="theme-style-preview"
-                              aria-hidden
-                              style={{
-                                background: `linear-gradient(135deg, ${style.palettes[0].tokens.bg} 0%, ${style.palettes[0].tokens.panel} 48%, ${style.palettes[0].tokens.accent} 100%)`,
-                              }}
-                            >
-                              <ThemeBrandIcon
-                                styleId={style.id}
-                                size={28}
-                                className="theme-style-preview-icon"
-                              />
-                              <span className="theme-style-preview-dots">
-                                <i
-                                  style={{
-                                    background: style.palettes[0].tokens.accent,
-                                  }}
-                                />
-                                <i
-                                  style={{
-                                    background: style.palettes[1].tokens.accent,
-                                  }}
-                                />
-                                <i
-                                  style={{
-                                    background: style.palettes[2].tokens.accent,
-                                  }}
-                                />
-                              </span>
-                            </span>
-                            <strong>{style.label}</strong>
-                            <span className="muted small">{style.blurb}</span>
-              </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="settings-card">
-                    <h5>配色</h5>
-                    <p className="muted small" style={{ marginTop: 0 }}>
-                      基于「{getThemeStyle(prefs.themeStyle).label}
-                      」的三套预设，或自定义强调色与背景。
-                    </p>
-                    <div
-                      className="theme-palette-grid"
-                      role="listbox"
-                      aria-label="配色"
-                    >
-                      {getThemeStyle(prefs.themeStyle).palettes.map((p) => {
-                        const active = prefs.themePalette === p.id;
-                        return (
-              <button
-                            key={p.id}
-                type="button"
-                            role="option"
-                            aria-selected={active}
-                            className={`theme-palette-card${active ? " is-active" : ""}`}
-                            onClick={() =>
-                              updatePrefs({ themePalette: p.id })
-                            }
-                          >
-                            <span
-                              className="theme-palette-chip"
-                              style={{
-                                background: `linear-gradient(90deg, ${p.tokens.bg}, ${p.tokens.panel} 55%, ${p.tokens.accent})`,
-                              }}
-                            />
-                            <span className="theme-palette-meta">
-                              <strong>{p.label}</strong>
-                              <em>{p.tokens.scheme === "dark" ? "深色" : "浅色"}</em>
-                            </span>
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={prefs.themePalette === "custom"}
-                        className={`theme-palette-card${
-                          prefs.themePalette === "custom" ? " is-active" : ""
-                        }`}
-                        onClick={() =>
-                          updatePrefs({ themePalette: "custom" })
-                        }
-                      >
-                        <span
-                          className="theme-palette-chip"
-                          style={{
-                            background: `linear-gradient(90deg, ${prefs.customBg}, ${prefs.customAccent})`,
-                          }}
-                        />
-                        <span className="theme-palette-meta">
-                          <strong>自定义</strong>
-                          <em>自由调色</em>
-                        </span>
-              </button>
-            </div>
-                    {prefs.themePalette === "custom" && (
-                      <div className="theme-custom-studio">
-                        <div
-                          className="theme-custom-preview"
-                          style={{ background: prefs.customBg }}
-                        >
-                          <div className="theme-custom-preview-card">
-                            <span
-                              className="theme-custom-preview-chip"
-                              style={{ background: prefs.customAccent }}
-                            />
-                            <div>
-                              <strong style={{ color: prefs.customAccent }}>
-                                预览
-                              </strong>
-                              <em
-                                style={{
-                                  color:
-                                    prefs.customScheme === "dark"
-                                      ? "#9aa3ad"
-                                      : "#5c6570",
-                                }}
-                              >
-                                {prefs.customScheme === "dark" ? "深色" : "浅色"}{" "}
-                                · {prefs.customAccent}
-                              </em>
-                            </div>
-                            <button
-                              type="button"
-                              className="theme-custom-preview-btn"
-                              style={{
-                                background: prefs.customAccent,
-                                color:
-                                  prefs.customScheme === "dark"
-                                    ? "#0c121c"
-                                    : "#fff",
-                              }}
-                            >
-                              强调按钮
-                            </button>
-                          </div>
-                        </div>
-
-                        <div
-                          className="theme-custom-scheme"
-                          role="radiogroup"
-                          aria-label="明暗"
-                        >
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={prefs.customScheme === "light"}
-                            className={
-                              prefs.customScheme === "light" ? "is-on" : ""
-                            }
-                            onClick={() =>
-                              updatePrefs({ customScheme: "light" })
-                            }
-                          >
-                            浅色
-                          </button>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={prefs.customScheme === "dark"}
-                            className={
-                              prefs.customScheme === "dark" ? "is-on" : ""
-                            }
-                            onClick={() =>
-                              updatePrefs({ customScheme: "dark" })
-                            }
-                          >
-                            深色
-                          </button>
-                        </div>
-
-                        <div className="theme-custom-swatches">
-                          <label className="theme-custom-swatch">
-                            <span
-                              className="theme-custom-swatch-disc"
-                              style={{ background: prefs.customAccent }}
-                            >
-            <input
-                                type="color"
-                                value={prefs.customAccent}
-              onChange={(e) =>
-                                  updatePrefs({
-                                    customAccent: e.target.value,
-                                  })
-              }
-                                aria-label="强调色"
-            />
-                            </span>
-                            <span className="theme-custom-swatch-meta">
-                              <strong>强调色</strong>
-                              <em>{prefs.customAccent}</em>
-                            </span>
-          </label>
-                          <label className="theme-custom-swatch">
-                            <span
-                              className="theme-custom-swatch-disc is-bg"
-                              style={{ background: prefs.customBg }}
-                            >
-            <input
-                                type="color"
-                                value={prefs.customBg}
-              onChange={(e) =>
-                                  updatePrefs({ customBg: e.target.value })
-              }
-                                aria-label="背景色"
-            />
-                            </span>
-                            <span className="theme-custom-swatch-meta">
-                              <strong>背景色</strong>
-                              <em>{prefs.customBg}</em>
-                            </span>
-          </label>
-                        </div>
-
-                        <div className="theme-custom-presets" aria-label="快捷色">
-                          {(
-                            [
-                              "#1a7a62",
-                              "#3d8b5a",
-                              "#5eb0ff",
-                              "#8e7dff",
-                              "#e07a5f",
-                              "#c49a2a",
-                              "#5b6b7c",
-                              "#2ee6a8",
-                            ] as const
-                          ).map((hex) => (
-                            <button
-                              key={hex}
-                              type="button"
-                              className={
-                                "theme-custom-preset" +
-                                (prefs.customAccent.toLowerCase() === hex
-                                  ? " is-on"
-                                  : "")
-                              }
-                              style={{ background: hex }}
-                              title={hex}
-                              aria-label={`强调色 ${hex}`}
-                              onClick={() =>
-                                updatePrefs({ customAccent: hex })
-                              }
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <label
-                      className="settings-field"
-                      style={{ marginTop: "0.75rem" }}
-                    >
-                      <span>字体大小</span>
-                      <select
-                        value={prefs.fontSize}
-                        onChange={(e) =>
-                          updatePrefs({
-                            fontSize: e.target.value as AppPrefs["fontSize"],
-                          })
-                        }
-                      >
-                        <option value="normal">标准</option>
-                        <option value="large">较大</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="settings-pane-intro appearance-bg-intro">
-                    <h4>背景</h4>
-                    <p className="muted small">
-                      加载页与终端可分别设置背景；不影响主题配色。
-                    </p>
-                  </div>
-
-                  <div className="wallpaper-panel">
-                    <div className="wallpaper-panel-head">
-                      <h4>加载页背景</h4>
-                      <p className="muted small">
-                        从 Wallpaper Engine 选取壁纸，或自行选择本地文件。
-                      </p>
-                    </div>
-                    <div className="wallpaper-mode-tabs" role="tablist">
-                      <button
-                        type="button"
-                        className={loadWpMode === "static" ? "is-active" : ""}
-                        onClick={() => setLoadWpMode("static")}
-                      >
-                        静态壁纸
-                      </button>
-                      <button
-                        type="button"
-                        className={loadWpMode === "dynamic" ? "is-active" : ""}
-                        onClick={() => setLoadWpMode("dynamic")}
-                      >
-                        动态壁纸
-                      </button>
-                    </div>
-                    <div className="wallpaper-preview-frame">
-                      {prefs.wallpaperKind === "image" && wallpaperUrl ? (
-                        <img
-                          className="wallpaper-preview-media"
-                          src={wallpaperUrl}
-                          alt="加载页壁纸预览"
-                        />
-                      ) : prefs.wallpaperKind === "video" && wallpaperUrl ? (
-                        <video
-                          className="wallpaper-preview-media"
-                          src={wallpaperUrl}
-                          muted
-                          autoPlay
-                          loop
-                          playsInline
-                        />
-                      ) : (
-                        <div className="wallpaper-preview-empty">
-                          <span>暂未设置加载页壁纸</span>
-                          <span className="muted small">
-                            点「获取 Wallpaper」打开图库，或选本地文件
-                          </span>
-                        </div>
-                      )}
-                      {prefs.wallpaperKind !== "none" && (
-                        <span className="wallpaper-preview-badge">
-                          {prefs.wallpaperKind === "video" ? "动态" : "静态"}
-                        </span>
-                      )}
-                    </div>
-                    <div className="row-actions wallpaper-actions">
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={busy || weWpBusy}
-                        onClick={() => void openWallpaperEnginePicker("load")}
-                      >
-                        {weWpBusy && wePickerSlot === "load"
-                          ? "读取中…"
-                          : "获取 Wallpaper"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          void (async () => {
-                            const selected = await open({
-                              multiple: false,
-                              title:
-                                loadWpMode === "dynamic"
-                                  ? "选择动态壁纸（视频）"
-                                  : "选择静态壁纸（图片）",
-                              filters: [
-                                loadWpMode === "dynamic"
-                                  ? {
-                                      name: "视频",
-                                      extensions: ["mp4", "webm", "mov"],
-                                    }
-                                  : {
-                                      name: "图片",
-                                      extensions: [
-                                        "png",
-                                        "jpg",
-                                        "jpeg",
-                                        "webp",
-                                        "gif",
-                                        "bmp",
-                                      ],
-                                    },
-                              ],
-                            });
-                            if (typeof selected !== "string") return;
-                            try {
-                              const saved = await api.importWallpaper(
-                                selected,
-                                "load",
-                              );
-                              const kind =
-                                loadWpMode === "dynamic" ? "video" : "image";
-                              updatePrefs({
-                                wallpaperPath: saved,
-                                wallpaperKind: kind,
-                              });
-                              setNotice(
-                                kind === "video"
-                                  ? "已设置动态壁纸"
-                                  : "已设置静态壁纸",
-                              );
-                            } catch (e) {
-                              setError(failureLine(e));
-                            }
-                          })();
-                        }}
-                      >
-                        本地文件
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || prefs.wallpaperKind === "none"}
-                        onClick={() => {
-                          void (async () => {
-                            try {
-                              await api.clearWallpaper("load");
-                            } catch {
-                              /* ignore */
-                            }
-                            updatePrefs({
-                              wallpaperPath: "",
-                              wallpaperKind: "none",
-                            });
-                            setNotice("已清除加载页壁纸");
-                          })();
-                        }}
-                      >
-                        清除
-                      </button>
-                    </div>
-                    <div
-                      className={`wallpaper-sliders${
-                        prefs.wallpaperKind === "none" ? " is-disabled" : ""
-                      }`}
-                    >
-                      <label className="wallpaper-slider-row">
-                        <span>
-                          <em>加载页蒙层</em>
-                          <strong>{prefs.wallpaperLoadScrim}%</strong>
-                        </span>
-                <input
-                          type="range"
-                          min={0}
-                          max={90}
-                          value={prefs.wallpaperLoadScrim}
-                          disabled={prefs.wallpaperKind === "none"}
-                          onChange={(e) =>
-                            updatePrefs({
-                              wallpaperLoadScrim: Number(e.target.value),
-                            })
-                          }
-                        />
-                        <span className="muted small">
-                          数值越大，欢迎页/加载页壁纸越淡
-                        </span>
-              </label>
-                    </div>
-                    <div className="wallpaper-sliders">
-                      <label className="wallpaper-slider-row">
-                        <span>
-                          <em>中间面板不透明度</em>
-                          <strong>{prefs.welcomePanelOpacity}%</strong>
-                        </span>
-                        <input
-                          type="range"
-                          min={20}
-                          max={100}
-                          value={prefs.welcomePanelOpacity}
-                          onChange={(e) =>
-                            updatePrefs({
-                              welcomePanelOpacity: Number(e.target.value),
-                            })
-                          }
-                        />
-                        <span className="muted small">
-                          默认 70%。数值越大面板越实，越小越能透出壁纸
-                        </span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="wallpaper-panel">
-                    <div className="wallpaper-panel-head">
-                      <h4>终端背景</h4>
-                      <p className="muted small">
-                        仅支持静态图片：可从 Wallpaper Engine 选用，或本地自选。
-                      </p>
-                    </div>
-                    <div className="wallpaper-preview-frame">
-                      {prefs.terminalWallpaperKind === "image" &&
-                      terminalWallpaperUrl ? (
-                        <img
-                          className="wallpaper-preview-media"
-                          src={terminalWallpaperUrl}
-                          alt="终端背景预览"
-                        />
-                      ) : (
-                        <div className="wallpaper-preview-empty">
-                          <span>暂未设置终端背景</span>
-                          <span className="muted small">
-                            点「获取 Wallpaper」打开图库，或选本地图片
-                          </span>
-                        </div>
-                      )}
-                      {prefs.terminalWallpaperKind === "image" && (
-                        <span className="wallpaper-preview-badge">静态</span>
-                      )}
-                    </div>
-                    <div className="row-actions wallpaper-actions">
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={busy || weWpBusy}
-                        onClick={() =>
-                          void openWallpaperEnginePicker("terminal")
-                        }
-                      >
-                        {weWpBusy && wePickerSlot === "terminal"
-                          ? "读取中…"
-                          : "获取 Wallpaper"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          void (async () => {
-                            const selected = await open({
-                              multiple: false,
-                              title: "选择终端静态壁纸",
-                              filters: [
-                                {
-                                  name: "图片",
-                                  extensions: [
-                                    "png",
-                                    "jpg",
-                                    "jpeg",
-                                    "webp",
-                                    "gif",
-                                    "bmp",
-                                  ],
-                                },
-                              ],
-                            });
-                            if (typeof selected !== "string") return;
-                            try {
-                              const saved = await api.importWallpaper(
-                                selected,
-                                "terminal",
-                              );
-                              updatePrefs({
-                                terminalWallpaperPath: saved,
-                                terminalWallpaperKind: "image",
-                              });
-                              setNotice("已设置终端静态壁纸");
-                            } catch (e) {
-                              setError(failureLine(e));
-                            }
-                          })();
-                        }}
-                      >
-                        本地图片
-                      </button>
-              <button
-                type="button"
-                disabled={
-                          busy || prefs.terminalWallpaperKind === "none"
-                        }
-                        onClick={() => {
-                          void (async () => {
-                            try {
-                              await api.clearWallpaper("terminal");
-                            } catch {
-                              /* ignore */
-                            }
-                            updatePrefs({
-                              terminalWallpaperPath: "",
-                              terminalWallpaperKind: "none",
-                            });
-                            setNotice("已清除终端背景");
-                          })();
-                        }}
-                      >
-                        清除
-                      </button>
-                    </div>
-                    <div
-                      className={`wallpaper-sliders${
-                        prefs.terminalWallpaperKind === "none"
-                          ? " is-disabled"
-                          : ""
-                      }`}
-                    >
-                      <label className="wallpaper-slider-row">
-                        <span>
-                          <em>终端蒙层</em>
-                          <strong>{prefs.terminalWallpaperScrim}%</strong>
-                        </span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={90}
-                          value={prefs.terminalWallpaperScrim}
-                          disabled={prefs.terminalWallpaperKind === "none"}
-                          onChange={(e) =>
-                            updatePrefs({
-                              terminalWallpaperScrim: Number(e.target.value),
-                            })
-                          }
-                        />
-                        <span className="muted small">
-                          数值越大，终端背景越淡、文字越清晰
-                        </span>
-                      </label>
-                    </div>
-                  </div>
-                </section>
+                <SettingsAppearancePage
+                  locale={loc}
+                  prefs={prefs}
+                  updatePrefs={updatePrefs}
+                  busy={busy}
+                  weWpBusy={weWpBusy}
+                  wePickerSlot={wePickerSlot}
+                  loadWpMode={loadWpMode}
+                  setLoadWpMode={setLoadWpMode}
+                  wallpaperUrl={wallpaperUrl}
+                  terminalWallpaperUrl={terminalWallpaperUrl}
+                  openWallpaperEnginePicker={openWallpaperEnginePicker}
+                  setNotice={setNotice}
+                  setError={setError}
+                />
               )}
 
               {settingsPage === "behavior" && (
-                <section className="settings-section">
-                  <div className="settings-pane-intro">
-                    <h4>行为</h4>
-                    <p className="muted small">
-                      打开习惯、同步方式与 Release 仓库。
-                    </p>
-                  </div>
-                  <div className="pref-cards" role="group" aria-label="行为选项">
-                    <label
-                      className={`pref-card${prefs.rememberRecent ? " is-on" : ""}`}
-                    >
-            <input
-                        type="checkbox"
-                        checked={prefs.rememberRecent}
-              onChange={(e) =>
-                          updatePrefs({ rememberRecent: e.target.checked })
-              }
-            />
-                      <span className="pref-card-text">
-                        <strong>记住最近打开</strong>
-                        <span>欢迎页保留最近打开过的仓库路径</span>
-                      </span>
-                      <span className="pref-switch" aria-hidden />
-          </label>
-                    <label
-                      className={`pref-card${prefs.showCommitGraph ? " is-on" : ""}`}
-                    >
-            <input
-                        type="checkbox"
-                        checked={prefs.showCommitGraph}
-              onChange={(e) =>
-                          updatePrefs({ showCommitGraph: e.target.checked })
-              }
-            />
-                      <span className="pref-card-text">
-                        <strong>历史页提交图</strong>
-                        <span>在历史列表左侧显示分支车道图</span>
-                      </span>
-                      <span className="pref-switch" aria-hidden />
-          </label>
-                    <label
-                      className={`pref-card${prefs.useRepoCache ? " is-on" : ""}`}
-                    >
-                <input
-                  type="checkbox"
-                        checked={prefs.useRepoCache}
-                        onChange={(e) =>
-                          updatePrefs({ useRepoCache: e.target.checked })
+                <SettingsBehaviorPage
+                  locale={loc}
+                  prefs={prefs}
+                  updatePrefs={updatePrefs}
+                  busy={busy}
+                  repoPath={repoPath}
+                  mirrorInstalls={mirrorInstalls}
+                  mirrorListBusy={mirrorListBusy}
+                  mirrorProgress={mirrorProgress}
+                  releaseTarget={releaseTarget}
+                  releaseGiteeTarget={releaseGiteeTarget}
+                  updateRepoOwner={UPDATE_REPO_OWNER}
+                  updateRepoName={UPDATE_REPO_NAME}
+                  onClearCache={() => {
+                    clearRepoCache();
+                    setNotice("已清空仓库缓存");
+                  }}
+                  onInstallMirror={() => {
+                    if (!repoPath) return;
+                    if (!ensureFeature("mirror")) return;
+                    if (
+                      !requirePlatformLogin(
+                        "github",
+                        "安装 GitHub Actions 镜像",
+                      )
+                    )
+                      return;
+                    if (
+                      !requirePlatformLogin(
+                        "gitee",
+                        "安装 GitHub Actions 镜像",
+                      )
+                    )
+                      return;
+                    setMirrorProgress({ percent: 2, label: "准备安装…" });
+                    void runAction(async () => {
+                      try {
+                        const result = await api.setupActionsMirror(
+                          repoPath,
+                          true,
+                        );
+                        if (
+                          result.secretsUrl &&
+                          !result.secretConfigured
+                        ) {
+                          void openUrl(result.secretsUrl);
                         }
-                      />
-                      <span className="pref-card-text">
-                        <strong>打开缓存加速</strong>
-                        <span>再次打开同一仓库时先用本地快照</span>
-                      </span>
-                      <span className="pref-switch" aria-hidden />
-              </label>
-                    <label
-                      className={`pref-card${prefs.allowCopy ? " is-on" : ""}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={prefs.allowCopy}
-                        onChange={(e) =>
-                          updatePrefs({ allowCopy: e.target.checked })
-                        }
-                      />
-                      <span className="pref-card-text">
-                        <strong>允许复制</strong>
-                        <span>
-                          关闭后禁止在软件内复制 / 剪切文本（含快捷键与程序写入剪贴板）
-                        </span>
-                      </span>
-                      <span className="pref-switch" aria-hidden />
-                    </label>
-                    <button
-                      type="button"
-                      className="pref-cache-clear"
-                      disabled={busy}
-                      onClick={() => {
-                        clearRepoCache();
-                        setNotice("已清空仓库缓存");
-                      }}
-                    >
-                      清空仓库缓存
-                    </button>
-                  </div>
-
-                  <div className="settings-card mirror-method-card">
-                    <h4>镜像同步</h4>
-                    <p className="muted small">
-                      选择同步方向与方式。推送菜单中的「镜像同步」会按此处设置执行。
-                    </p>
-                    <p className="muted small" style={{ marginTop: "0.65rem" }}>
-                      同步方向
-                    </p>
-                    <div
-                      className="pref-cards"
-                      role="radiogroup"
-                      aria-label="镜像同步方向"
-                    >
-                      <label
-                        className={`pref-card${
-                          prefs.mirrorDirection === "github-to-gitee"
-                            ? " is-on"
-                            : ""
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="mirrorDirection"
-                          checked={prefs.mirrorDirection === "github-to-gitee"}
-                          onChange={() =>
-                            updatePrefs({
-                              mirrorDirection: "github-to-gitee",
-                            })
-                          }
-                        />
-                        <span className="pref-card-text">
-                          <strong>GitHub → Gitee</strong>
-                          <span>以 GitHub 为源，同步到 Gitee</span>
-                        </span>
-                        <span className="pref-switch" aria-hidden />
-                      </label>
-                      <label
-                        className={`pref-card${
-                          prefs.mirrorDirection === "gitee-to-github"
-                            ? " is-on"
-                            : ""
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="mirrorDirection"
-                          checked={prefs.mirrorDirection === "gitee-to-github"}
-                          onChange={() =>
-                            updatePrefs({
-                              mirrorDirection: "gitee-to-github",
-                            })
-                          }
-                        />
-                        <span className="pref-card-text">
-                          <strong>Gitee → GitHub</strong>
-                          <span>以 Gitee 为源，同步到 GitHub</span>
-                        </span>
-                        <span className="pref-switch" aria-hidden />
-                      </label>
-                    </div>
-                    <p className="muted small" style={{ marginTop: "0.75rem" }}>
-                      同步方式
-                    </p>
-                    <div className="pref-cards" role="radiogroup" aria-label="同步推送方式">
-                      <label
-                        className={`pref-card${
-                          prefs.mirrorSyncMethod === "app" ? " is-on" : ""
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="mirrorSyncMethod"
-                          checked={prefs.mirrorSyncMethod === "app"}
-                          onChange={() =>
-                            updatePrefs({ mirrorSyncMethod: "app" })
-                          }
-                        />
-                        <span className="pref-card-text">
-                          <strong>应用内同步推送</strong>
-                          <span>本机先推源平台，再推到目标平台</span>
-                        </span>
-                        <span className="pref-switch" aria-hidden />
-                      </label>
-                      <label
-                        className={`pref-card${
-                          prefs.mirrorSyncMethod === "actions" ? " is-on" : ""
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="mirrorSyncMethod"
-                          checked={prefs.mirrorSyncMethod === "actions"}
-                          onChange={() =>
-                            updatePrefs({ mirrorSyncMethod: "actions" })
-                          }
-                        />
-                        <span className="pref-card-text">
-                          <strong>GitHub Actions 镜像</strong>
-                          <span>
-                            按上方方向：正向自动同步，或推 Gitee 后触发反向
-                            Actions（需先一键安装）
-                          </span>
-                        </span>
-                        <span className="pref-switch" aria-hidden />
-                      </label>
-                    </div>
-                    <div className="row-actions" style={{ marginTop: "0.5rem" }}>
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={busy || mirrorListBusy || !repoPath}
-                        title="写入双向 workflow、自动配置 Secrets，并尽量提交推送到 GitHub"
-                        onClick={() => {
-                          if (!repoPath) return;
-                          if (!ensureFeature("mirror")) return;
-                          if (
-                            !requirePlatformLogin(
-                              "github",
-                              "安装 GitHub Actions 镜像",
-                            )
-                          )
-                            return;
-                          if (
-                            !requirePlatformLogin(
-                              "gitee",
-                              "安装 GitHub Actions 镜像",
-                            )
-                          )
-                            return;
-                          setMirrorProgress({ percent: 2, label: "准备安装…" });
-                  void runAction(async () => {
-                            try {
-                              const result = await api.setupActionsMirror(
-                                repoPath,
-                                true,
-                              );
-                              if (
-                                result.secretsUrl &&
-                                !result.secretConfigured
-                              ) {
-                                void openUrl(result.secretsUrl);
-                              }
-                              updatePrefs({ mirrorSyncMethod: "actions" });
-                              const id = mirrorInstallId(
-                                result.githubOwner,
-                                result.githubRepo,
-                              );
-                              const record: MirrorInstallRecord = {
-                                id,
-                                repoPath,
-                                githubOwner: result.githubOwner,
-                                githubRepo: result.githubRepo,
-                                giteeFullName: result.giteeFullName,
-                                giteeUrl: result.giteeUrl,
-                                installedAt: Date.now(),
-                                connection: result.secretConfigured
-                                  ? "ok"
-                                  : "warn",
-                                connectionDetail: result.secretConfigured
-                                  ? "已安装（Secrets 已写入）"
-                                  : "已安装（Secrets 未自动写入）",
-                                lastCheckedAt: Date.now(),
-                              };
-                              setMirrorInstalls((prev) => {
-                                const next = upsertMirrorInstall(prev, record);
-                                saveMirrorInstalls(next);
-                                return next;
-                              });
-                              return result.message;
-                            } finally {
-                              window.setTimeout(
-                                () => setMirrorProgress(null),
-                                800,
-                              );
-                            }
-                          }, "正在一键安装双向 Actions 镜像…");
-                        }}
-                      >
-                        一键安装双向 Actions 镜像
-              </button>
-                      <button
-                        type="button"
-                        disabled={
-                          busy ||
-                          mirrorListBusy ||
-                          !repoPath ||
-                          mirrorInstalls.length === 0
-                        }
-                        onClick={() => {
-                          if (!repoPath) return;
-                          setMirrorListBusy(true);
-                          setMirrorProgress({
-                            percent: 5,
-                            label: "检查全部安装…",
-                          });
-                          void (async () => {
-                            try {
-                              const health =
-                                await api.verifyActionsMirror(repoPath);
-                              const id = mirrorInstallId(
-                                health.githubOwner,
-                                health.githubRepo,
-                              );
-                              setMirrorInstalls((prev) => {
-                                const next = prev.map((item) => {
-                                  if (item.id !== id && item.repoPath !== repoPath)
-                                    return item;
-                                  return {
-                                    ...item,
-                                    giteeFullName:
-                                      health.giteeFullName || item.giteeFullName,
-                                    connection:
-                                      health.level === "ok"
-                                        ? ("ok" as const)
-                                        : health.level === "warn"
-                                          ? ("warn" as const)
-                                          : ("error" as const),
-                                    connectionDetail: health.detail,
-                                    lastCheckedAt: Date.now(),
-                                  };
-                                });
-                                // If current repo not in list but has workflows, add it
-                                if (
-                                  !next.some((x) => x.id === id) &&
-                                  (health.forwardLocal || health.reverseLocal)
-                                ) {
-                                  next.unshift({
-                                    id,
-                                    repoPath,
-                                    githubOwner: health.githubOwner,
-                                    githubRepo: health.githubRepo,
-                                    giteeFullName: health.giteeFullName,
-                                    giteeUrl: "",
-                                    installedAt: Date.now(),
-                                    connection:
-                                      health.level === "ok"
-                                        ? "ok"
-                                        : health.level === "warn"
-                                          ? "warn"
-                                          : "error",
-                                    connectionDetail: health.detail,
-                                    lastCheckedAt: Date.now(),
-                                  });
-                                }
-                                saveMirrorInstalls(next);
-                                return next;
-                              });
-                              setNotice(
+                        updatePrefs({ mirrorSyncMethod: "actions" });
+                        const id = mirrorInstallId(
+                          result.githubOwner,
+                          result.githubRepo,
+                        );
+                        const record: MirrorInstallRecord = {
+                          id,
+                          repoPath,
+                          githubOwner: result.githubOwner,
+                          githubRepo: result.githubRepo,
+                          giteeFullName: result.giteeFullName,
+                          giteeUrl: result.giteeUrl,
+                          installedAt: Date.now(),
+                          connection: result.secretConfigured
+                            ? "ok"
+                            : "warn",
+                          connectionDetail: result.secretConfigured
+                            ? "已安装（Secrets 已写入）"
+                            : "已安装（Secrets 未自动写入）",
+                          lastCheckedAt: Date.now(),
+                        };
+                        setMirrorInstalls((prev) => {
+                          const next = upsertMirrorInstall(prev, record);
+                          saveMirrorInstalls(next);
+                          return next;
+                        });
+                        return result.message;
+                      } finally {
+                        window.setTimeout(
+                          () => setMirrorProgress(null),
+                          800,
+                        );
+                      }
+                    }, "正在一键安装双向 Actions 镜像…");
+                  }}
+                  onVerifyAll={() => {
+                    if (!repoPath) return;
+                    setMirrorListBusy(true);
+                    setMirrorProgress({
+                      percent: 5,
+                      label: "检查全部安装…",
+                    });
+                    void (async () => {
+                      try {
+                        const health =
+                          await api.verifyActionsMirror(repoPath);
+                        const id = mirrorInstallId(
+                          health.githubOwner,
+                          health.githubRepo,
+                        );
+                        setMirrorInstalls((prev) => {
+                          const next = prev.map((item) => {
+                            if (item.id !== id && item.repoPath !== repoPath)
+                              return item;
+                            return {
+                              ...item,
+                              giteeFullName:
+                                health.giteeFullName || item.giteeFullName,
+                              connection:
                                 health.level === "ok"
-                                  ? `连接正常：${health.detail}`
+                                  ? ("ok" as const)
                                   : health.level === "warn"
-                                    ? `待完善：${health.detail}`
-                                    : `存在异常：${health.detail}`,
-                              );
-                            } catch (e) {
-                              setError(failureLine(e));
-                            } finally {
-                              setMirrorListBusy(false);
-                              setMirrorProgress(null);
-                            }
-                          })();
-                        }}
-                      >
-                        检查安装状态
-                      </button>
-                    </div>
-
-                    {mirrorProgress && (
-                      <div className="about-progress release-progress" style={{ marginTop: "0.55rem" }}>
-                        <div className="about-progress-head">
-                          <span>{mirrorProgress.label}</span>
-                          <span>{mirrorProgress.percent}%</span>
-                        </div>
-                        <div className="about-progress-bar">
-                          <i style={{ width: `${mirrorProgress.percent}%` }} />
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="mirror-install-list" style={{ marginTop: "0.65rem" }}>
-                      <h5 style={{ margin: "0 0 0.35rem" }}>已安装镜像</h5>
-                      {mirrorInstalls.length === 0 ? (
-                        <p className="muted small">
-                          还没有安装记录。点上方「一键安装」后会显示在此列表。
-                        </p>
-                      ) : (
-                        <ul className="record-list mirror-install-ul">
-                          {mirrorInstalls.map((item) => {
-                            const badge =
-                              item.connection === "ok"
-                                ? "正常"
-                                : item.connection === "warn"
-                                  ? "待推送"
-                                  : item.connection === "error"
-                                    ? "异常"
-                                    : "未检";
-                            const badgeClass =
-                              item.connection === "ok"
-                                ? "is-ok"
-                                : item.connection === "warn"
-                                  ? "is-warn"
-                                  : item.connection === "error"
-                                    ? "is-err"
-                                    : "is-unknown";
-                            return (
-                              <li key={item.id} className="mirror-install-row">
-                                <div className="mirror-install-main">
-                                  <div className="mirror-install-hosts">
-                                    <span>
-                                      <em>GitHub</em>{" "}
-                                      <strong>
-                                        {item.githubOwner}/{item.githubRepo}
-                                      </strong>
-                                    </span>
-                                    <span className="mirror-host-arrow" aria-hidden>
-                                      ↔
-                                    </span>
-                                    <span>
-                                      <em>Gitee</em>{" "}
-                                      <strong>
-                                        {item.giteeFullName || "未配置"}
-                                      </strong>
-                                    </span>
-                                    <span className={`mirror-badge ${badgeClass}`}>
-                                      {badge}
-                                    </span>
-                                  </div>
-                                  {item.connectionDetail ? (
-                                    <span
-                                      className="muted small mirror-install-detail"
-                                      title={item.connectionDetail}
-                                    >
-                                      {item.connectionDetail}
-                                    </span>
-                                  ) : null}
-                                </div>
-                                <span className="row-actions">
-                                  <button
-                                    type="button"
-                                    className="pane-btn pane-btn--soft pane-btn--sm"
-                                    disabled={
-                                      busy ||
-                                      mirrorListBusy ||
-                                      !repoPath ||
-                                      (item.repoPath !== repoPath &&
-                                        !!item.repoPath)
-                                    }
-                                    title={
-                                      item.repoPath &&
-                                      item.repoPath !== repoPath
-                                        ? `请先打开仓库：${item.repoPath}`
-                                        : "检查此安装是否连接正常"
-                                    }
-                                    onClick={() => {
-                                      if (!repoPath) return;
-                                      setMirrorListBusy(true);
-                                      setMirrorProgress({
-                                        percent: 5,
-                                        label: `检查 ${item.githubOwner}/${item.githubRepo}…`,
-                                      });
-                                      void (async () => {
-                                        try {
-                                          const health =
-                                            await api.verifyActionsMirror(
-                                              repoPath,
-                                            );
-                                          setMirrorInstalls((prev) => {
-                                            const next = prev.map((x) =>
-                                              x.id === item.id
-                                                ? {
-                                                    ...x,
-                                                    giteeFullName:
-                                                      health.giteeFullName ||
-                                                      x.giteeFullName,
-                                                    connection:
-                                                      health.level === "ok"
-                                                        ? ("ok" as const)
-                                                        : health.level === "warn"
-                                                          ? ("warn" as const)
-                                                          : ("error" as const),
-                                                    connectionDetail:
-                                                      health.detail,
-                                                    lastCheckedAt: Date.now(),
-                                                  }
-                                                : x,
-                                            );
-                                            saveMirrorInstalls(next);
-                                            return next;
-                                          });
-                                          setNotice(
-                                            health.level === "ok"
-                                              ? `连接正常：${health.detail}`
-                                              : health.level === "warn"
-                                                ? `待完善：${health.detail}`
-                                                : `存在异常：${health.detail}`,
-                                          );
-                                        } catch (e) {
-                                          setMirrorInstalls((prev) => {
-                                            const next = prev.map((x) =>
-                                              x.id === item.id
-                                                ? {
-                                                    ...x,
-                                                    connection: "error" as const,
-                                                    connectionDetail:
-                                                      failureLine(e),
-                                                    lastCheckedAt: Date.now(),
-                                                  }
-                                                : x,
-                                            );
-                                            saveMirrorInstalls(next);
-                                            return next;
-                                          });
-                                          setError(failureLine(e));
-                                        } finally {
-                                          setMirrorListBusy(false);
-                                          setMirrorProgress(null);
-                                        }
-                                      })();
-                                    }}
-                                  >
-                                    检查
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="pane-btn pane-btn--danger pane-btn--sm"
-                                    disabled={busy || mirrorListBusy}
-                                    title="删除本地工作流并移出列表（会尽量推送到 GitHub）"
-                                    onClick={() => {
-                                      void (async () => {
-                                        const ok = await confirmAction(
-                                          `删除「${item.githubOwner}/${item.githubRepo}」的双向 Actions 镜像？\n会删除本地 workflow 并尽量推送到 GitHub；列表记录也会移除。`,
-                                          {
-                                            title: "删除镜像安装",
-                                            danger: true,
-                                            confirmLabel: "删除",
-                                          },
-                                        );
-                                        if (!ok) return;
-                                        const canRemoveFiles =
-                                          Boolean(repoPath) &&
-                                          (!item.repoPath ||
-                                            item.repoPath === repoPath);
-                                        if (
-                                          canRemoveFiles &&
-                                          !ensureFeature("mirror")
-                                        )
-                                          return;
-                                        if (
-                                          canRemoveFiles &&
-                                          !requirePlatformLogin(
-                                            "github",
-                                            "删除 Actions 镜像",
-                                          )
-                                        )
-                                          return;
-                                        setMirrorListBusy(true);
-                                        setMirrorProgress({
-                                          percent: 5,
-                                          label: "正在删除…",
-                                        });
-                                        try {
-                                          if (canRemoveFiles && repoPath) {
-                                            const msg =
-                                              await api.removeActionsMirror(
-                                                repoPath,
-                                                true,
-                                              );
-                                            setNotice(msg);
-                                          } else {
-                                            setNotice(
-                                              "已从列表移除（当前未打开对应仓库，未删磁盘文件）",
-                                            );
-                                          }
-                                          setMirrorInstalls((prev) => {
-                                            const next = removeMirrorInstall(
-                                              prev,
-                                              item.id,
-                                            );
-                                            saveMirrorInstalls(next);
-                                            return next;
-                                          });
-                                        } catch (e) {
-                                          setError(failureLine(e));
-                                        } finally {
-                                          setMirrorListBusy(false);
-                                          setMirrorProgress(null);
-                                        }
-                                      })();
-                                    }}
-                                  >
-                                    删除
-                                  </button>
-                                </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </div>
-
-                    <p className="muted small" style={{ marginTop: "0.4rem" }}>
-                      一键安装会写入双向 workflow、自动写 GitHub Secrets，并尽量提交推送。
-                      需已登录 GitHub（含 workflow 权限）与 Gitee。安装后可在列表中检查连接或删除。
-                    </p>
-                  </div>
-
-                  <div className="settings-card">
-                    <h5>Release 仓库</h5>
-                    <p className="muted small">
-                      Release 页可切换 GitHub / Gitee。留空则从远程自动识别。青枝「检查更新」仍固定为{" "}
-                      {UPDATE_REPO_OWNER}/{UPDATE_REPO_NAME}。
-                    </p>
-          <label className="settings-field">
-                      <span>GitHub（owner/repo）</span>
-            <input
-                        value={prefs.releaseRepoOverride}
-                        onChange={(e) =>
-                          updatePrefs({ releaseRepoOverride: e.target.value })
+                                    ? ("warn" as const)
+                                    : ("error" as const),
+                              connectionDetail: health.detail,
+                              lastCheckedAt: Date.now(),
+                            };
+                          });
+                          if (
+                            !next.some((x) => x.id === id) &&
+                            (health.forwardLocal || health.reverseLocal)
+                          ) {
+                            next.unshift({
+                              id,
+                              repoPath,
+                              githubOwner: health.githubOwner,
+                              githubRepo: health.githubRepo,
+                              giteeFullName: health.giteeFullName,
+                              giteeUrl: "",
+                              installedAt: Date.now(),
+                              connection:
+                                health.level === "ok"
+                                  ? "ok"
+                                  : health.level === "warn"
+                                    ? "warn"
+                                    : "error",
+                              connectionDetail: health.detail,
+                              lastCheckedAt: Date.now(),
+                            });
+                          }
+                          saveMirrorInstalls(next);
+                          return next;
+                        });
+                        setNotice(
+                          health.level === "ok"
+                            ? `连接正常：${health.detail}`
+                            : health.level === "warn"
+                              ? `待完善：${health.detail}`
+                              : `存在异常：${health.detail}`,
+                        );
+                      } catch (e) {
+                        setError(failureLine(e));
+                      } finally {
+                        setMirrorListBusy(false);
+                        setMirrorProgress(null);
+                      }
+                    })();
+                  }}
+                  onVerifyItem={(item) => {
+                    if (!repoPath) return;
+                    setMirrorListBusy(true);
+                    setMirrorProgress({
+                      percent: 5,
+                      label: `检查 ${item.githubOwner}/${item.githubRepo}…`,
+                    });
+                    void (async () => {
+                      try {
+                        const health =
+                          await api.verifyActionsMirror(repoPath);
+                        setMirrorInstalls((prev) => {
+                          const next = prev.map((x) =>
+                            x.id === item.id
+                              ? {
+                                  ...x,
+                                  giteeFullName:
+                                    health.giteeFullName ||
+                                    x.giteeFullName,
+                                  connection:
+                                    health.level === "ok"
+                                      ? ("ok" as const)
+                                      : health.level === "warn"
+                                        ? ("warn" as const)
+                                        : ("error" as const),
+                                  connectionDetail: health.detail,
+                                  lastCheckedAt: Date.now(),
+                                }
+                              : x,
+                          );
+                          saveMirrorInstalls(next);
+                          return next;
+                        });
+                        setNotice(
+                          health.level === "ok"
+                            ? `连接正常：${health.detail}`
+                            : health.level === "warn"
+                              ? `待完善：${health.detail}`
+                              : `存在异常：${health.detail}`,
+                        );
+                      } catch (e) {
+                        setMirrorInstalls((prev) => {
+                          const next = prev.map((x) =>
+                            x.id === item.id
+                              ? {
+                                  ...x,
+                                  connection: "error" as const,
+                                  connectionDetail: failureLine(e),
+                                  lastCheckedAt: Date.now(),
+                                }
+                              : x,
+                          );
+                          saveMirrorInstalls(next);
+                          return next;
+                        });
+                        setError(failureLine(e));
+                      } finally {
+                        setMirrorListBusy(false);
+                        setMirrorProgress(null);
+                      }
+                    })();
+                  }}
+                  onRemoveItem={(item) => {
+                    void (async () => {
+                      const ok = await confirmAction(
+                        `删除「${item.githubOwner}/${item.githubRepo}」的双向 Actions 镜像？\n会删除本地 workflow 并尽量推送到 GitHub；列表记录也会移除。`,
+                        {
+                          title: "删除镜像安装",
+                          danger: true,
+                          confirmLabel: "删除",
+                        },
+                      );
+                      if (!ok) return;
+                      const canRemoveFiles =
+                        Boolean(repoPath) &&
+                        (!item.repoPath || item.repoPath === repoPath);
+                      if (canRemoveFiles && !ensureFeature("mirror")) return;
+                      if (
+                        canRemoveFiles &&
+                        !requirePlatformLogin(
+                          "github",
+                          "删除 Actions 镜像",
+                        )
+                      )
+                        return;
+                      setMirrorListBusy(true);
+                      setMirrorProgress({
+                        percent: 5,
+                        label: "正在删除…",
+                      });
+                      try {
+                        if (canRemoveFiles && repoPath) {
+                          const msg = await api.removeActionsMirror(
+                            repoPath,
+                            true,
+                          );
+                          setNotice(msg);
+                        } else {
+                          setNotice(
+                            "已从列表移除（当前未打开对应仓库，未删磁盘文件）",
+                          );
                         }
-                        placeholder="例如 lizhihufa/huaweiyunapp，留空=自动"
-                        spellCheck={false}
-            />
-          </label>
-          <p className="muted small">
-                      GitHub 当前：
-                      {releaseTarget.owner
-                        ? `${formatGithubOwnerRepo(
-                            releaseTarget.owner,
-                            releaseTarget.repo,
-                          )}（${
-                            releaseTarget.source === "settings"
-                              ? "设置指定"
-                              : "远程"
-                          }）`
-                        : "未识别"}
-                    </p>
-                    <label className="settings-field" style={{ marginTop: "0.55rem" }}>
-                      <span>Gitee（owner/repo）</span>
-            <input
-                        value={prefs.releaseGiteeRepoOverride}
-                        onChange={(e) =>
-                          updatePrefs({
-                            releaseGiteeRepoOverride: e.target.value,
-                          })
-                        }
-                        placeholder="例如 lizhihufa/huaweiyunapp，留空=自动"
-                        spellCheck={false}
-            />
-          </label>
-                    <p className="muted small">
-                      Gitee 当前：
-                      {releaseGiteeTarget.owner
-                        ? `${formatGithubOwnerRepo(
-                            releaseGiteeTarget.owner,
-                            releaseGiteeTarget.repo,
-                          )}（${
-                            releaseGiteeTarget.source === "settings"
-                              ? "设置指定"
-                              : "远程"
-                          }）`
-                        : "未识别"}
-                    </p>
-                  </div>
-                </section>
+                        setMirrorInstalls((prev) => {
+                          const next = removeMirrorInstall(prev, item.id);
+                          saveMirrorInstalls(next);
+                          return next;
+                        });
+                      } catch (e) {
+                        setError(failureLine(e));
+                      } finally {
+                        setMirrorListBusy(false);
+                        setMirrorProgress(null);
+                      }
+                    })();
+                  }}
+                />
               )}
 
               {settingsPage === "layout" && (
-                <section className="settings-section">
-                  <div className="settings-pane-intro">
-                    <h4>{i18n(loc, "nav.layout")}</h4>
-                    <p className="muted small">{i18n(loc, "nav.layout.desc")}</p>
-                  </div>
-                  <ExtraPanePrefsCard
-                    locale={loc}
-                    order={prefs.extraPaneOrder}
-                    enabled={prefs.extraPaneEnabled}
-                    onChange={(patch) => updatePrefs(patch)}
-                  />
-                </section>
+                <SettingsLayoutPage
+                  locale={loc}
+                  order={prefs.extraPaneOrder}
+                  enabled={prefs.extraPaneEnabled}
+                  onChange={(patch) => updatePrefs(patch)}
+                />
               )}
 
               {settingsPage === "permissions" && (
-                <section className="settings-section">
-                  <div className="settings-pane-intro">
-                    <h4>{i18n(loc, "perm.title")}</h4>
-                    <p className="muted small">{i18n(loc, "perm.hint")}</p>
-                  </div>
-                  <div
-                    className="pref-cards"
-                    role="group"
-                    aria-label={i18n(loc, "perm.title")}
-                  >
-                    {FEATURE_PERM_KEYS.map((key) => {
-                      const { title, desc } = featurePermLabel(key, loc);
-                      const on = prefs.permissions[key];
-                      return (
-                        <label
-                          key={key}
-                          className={`pref-card${on ? " is-on" : ""}`}
-                        >
-            <input
-                            type="checkbox"
-                            checked={on}
-                            onChange={(e) =>
-                              updatePrefs({
-                                permissions: {
-                                  ...prefs.permissions,
-                                  [key]: e.target.checked,
-                                },
-                              })
-                            }
-                          />
-                          <span className="pref-card-text">
-                            <strong>{title}</strong>
-                            <span>{desc}</span>
-                          </span>
-                          <span className="pref-switch" aria-hidden />
-          </label>
-                      );
-                    })}
-                  </div>
-                </section>
+                <SettingsPermissionsPage
+                  prefs={prefs}
+                  locale={loc}
+                  updatePrefs={updatePrefs}
+                />
               )}
 
               {settingsPage === "platformPerms" && (
-                <section className="settings-section">
-                  <div className="settings-pane-intro">
-                    <h4>{i18n(loc, "perm.platformSection")}</h4>
-                    <p className="muted small">{i18n(loc, "perm.platformHint")}</p>
-                  </div>
-
-                  <div className="settings-card perm-platform-block">
-                    <strong>{i18n(loc, "perm.gh.title")}</strong>
-                    <div className="perm-platform-links" style={{ marginTop: "0.55rem" }}>
-                      <button
-                        type="button"
-                        className="pane-btn pane-btn--soft pane-btn--sm"
-                        onClick={() =>
-                          void openUrl("https://github.com/settings/tokens")
-                        }
-                      >
-                        {i18n(loc, "perm.gh.openTokens")}
-            </button>
-          </div>
-                    <ol className="perm-platform-steps">
-                      <li>{i18n(loc, "perm.gh.step1")}</li>
-                      <li>{i18n(loc, "perm.gh.step2")}</li>
-                      <li>{i18n(loc, "perm.gh.step3")}</li>
-                    </ol>
-        </div>
-
-                  <div
-                    className="settings-card perm-platform-block"
-                    style={{ marginTop: "0.85rem" }}
-                  >
-                    <strong>{i18n(loc, "perm.ge.title")}</strong>
-                    <div className="perm-platform-links" style={{ marginTop: "0.55rem" }}>
-                      <button
-                        type="button"
-                        className="pane-btn pane-btn--soft pane-btn--sm"
-                        onClick={() =>
-                          void openUrl(
-                            "https://gitee.com/profile/personal_access_tokens",
-                          )
-                        }
-                      >
-                        {i18n(loc, "perm.ge.openTokens")}
-                      </button>
-                    </div>
-                    <ol className="perm-platform-steps">
-                      <li>{i18n(loc, "perm.ge.step1")}</li>
-                      <li>{i18n(loc, "perm.ge.step2")}</li>
-                      <li>{i18n(loc, "perm.ge.step3")}</li>
-                    </ol>
-                  </div>
-                </section>
+                <SettingsPlatformPermsPage locale={loc} />
               )}
 
               {settingsPage === "language" && (
@@ -5536,56 +2959,45 @@ export default function App() {
               )}
 
               {settingsPage === "auth" && (
-                <section className="settings-section" ref={authSectionRef}>
-                  <div className="settings-pane-intro">
-                    <h4>账号登录</h4>
-          <p className="muted small">
-                      推荐「用 Git 登录」或粘贴 Token。浏览器登录需先配置 OAuth。
-                      登录写入系统 Git 凭据，退出时会尽量清除。
-                    </p>
-                  </div>
-                  {sessionWarnings.length > 0 && (
-                    <p className="auth-expired">
-                      {sessionWarnings.join("、")} 登录已失效，请重新登录。
-                    </p>
-                  )}
-                  <div className="auth-tabs" role="tablist" aria-label="登录平台">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={authTab === "github"}
-                      className={authTab === "github" ? "active" : ""}
-                      onClick={() => setAuthTab("github")}
-                    >
-                      <span className="auth-tab-label">GitHub</span>
-                      {accounts?.github.loggedIn ? (
-                        <span className="auth-tab-badge is-ok">已登录</span>
-                      ) : accounts?.github.sessionExpired ? (
-                        <span className="auth-tab-badge is-warn">已失效</span>
-                      ) : null}
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={authTab === "gitee"}
-                      className={authTab === "gitee" ? "active" : ""}
-                      onClick={() => setAuthTab("gitee")}
-                    >
-                      <span className="auth-tab-label">Gitee</span>
-                      {accounts?.gitee.loggedIn ? (
-                        <span className="auth-tab-badge is-ok">已登录</span>
-                      ) : accounts?.gitee.sessionExpired ? (
-                        <span className="auth-tab-badge is-warn">已失效</span>
-                      ) : null}
-            </button>
-          </div>
-                  {renderProviderAuth(authTab)}
-                </section>
+                <SettingsAuthPage
+                  locale={loc}
+                  accounts={accounts}
+                  authTab={authTab}
+                  setAuthTab={setAuthTab}
+                  drafts={drafts}
+                  updateDraft={updateDraft}
+                  busy={busy}
+                  setBusy={setBusy}
+                  addingAccount={addingAccount}
+                  setAddingAccount={setAddingAccount}
+                  deviceFlow={deviceFlow}
+                  setDeviceFlow={setDeviceFlow}
+                  deviceStatus={deviceStatus}
+                  setDeviceStatus={setDeviceStatus}
+                  sshStatus={sshStatus}
+                  setSshStatus={setSshStatus}
+                  sshFeedback={sshFeedback}
+                  setSshFeedback={setSshFeedback}
+                  sessionWarnings={sessionWarnings}
+                  authSectionRef={authSectionRef}
+                  applyAccount={applyAccount}
+                  stopDevicePoll={stopDevicePoll}
+                  refreshSsh={refreshSsh}
+                  loginWithGitManager={loginWithGitManager}
+                  loginWithBrowser={loginWithBrowser}
+                  loginWithDevice={loginWithDevice}
+                  loginWithToken={loginWithToken}
+                  logoutProvider={logoutProvider}
+                  switchAccount={switchAccount}
+                  setNotice={setNotice}
+                  setError={setError}
+                />
               )}
 
               {settingsPage === "identity" && (
                 <IdentityRemotePane
                   key={repoPath ?? "no-repo"}
+                  locale={loc}
                   repoPath={repoPath}
                   remotesCount={remotes.length}
                   remotes={remotes}
@@ -5618,17 +3030,34 @@ export default function App() {
         </div>
           </div>
         </div>
-        {renderWallpaperEnginePicker()}
+        {wePickerSlot && (
+          <WallpaperEnginePicker
+            slot={wePickerSlot}
+            items={weWallpapers}
+            loadWpMode={loadWpMode}
+            busy={busy}
+            listingBusy={weWpBusy}
+            applyBusy={weApplyBusy}
+            onClose={() => setWePickerSlot(null)}
+            onRefresh={() => void refreshWallpaperEngine()}
+            onSelect={(item) =>
+              void applyWallpaperEngineItem(item, wePickerSlot)
+            }
+          />
+        )}
       </div>
     );
   }
 
+  const loc = prefs.locale || "zh-CN";
+
   return (
     <>
-      {renderFloatingToasts()}
+      {floatingToasts}
       <WindowChrome
         overlay={Boolean(boot && wallpaperUrl)}
         version={appVersion}
+        locale={prefs.locale || "zh-CN"}
         themeStyle={prefs.themeStyle}
         updateAvailable={Boolean(
           updateInfo?.updateAvailable &&
@@ -5644,6 +3073,7 @@ export default function App() {
           progress={boot.progress}
           label={boot.label}
           fromCache={boot.fromCache}
+          locale={prefs.locale || "zh-CN"}
           wallpaperUrl={wallpaperUrl}
           wallpaperKind={prefs.wallpaperKind}
           themeStyle={prefs.themeStyle}
@@ -5652,30 +3082,53 @@ export default function App() {
       <div className={`app${entering ? " app-enter" : ""}`}>
       <header className="toolbar">
         <div className="toolbar-left">
-          <button type="button" onClick={pickFolder} disabled={busy} title="打开其他项目文件夹">
-            {i18n(prefs.locale || "zh-CN", "toolbar.open")}…
+          <button
+            type="button"
+            onClick={pickFolder}
+            disabled={busy}
+            title={i18n(loc, "toolbar.openTitle")}
+          >
+            {i18n(loc, "toolbar.open")}…
           </button>
           <button
             type="button"
             onClick={() => refresh(repoPath)}
             disabled={busy}
-            title="重新读取仓库状态（F5 / Ctrl+R）"
+            title={i18n(loc, "toolbar.refreshTitle")}
           >
-            {i18n(prefs.locale || "zh-CN", "toolbar.refresh")}
+            {i18n(loc, "toolbar.refresh")}
           </button>
           <button type="button" onClick={() => openSettings()} disabled={busy}>
-            {i18n(prefs.locale || "zh-CN", "welcome.settings")}
+            {i18n(loc, "welcome.settings")}
           </button>
+          <ThemeToolbarMenu
+            themeStyle={prefs.themeStyle}
+            locale={loc}
+            disabled={busy}
+            align="left"
+            onSelect={(id: ThemeStyleId) => {
+              updatePrefs({
+                themeStyle: id,
+                themePalette:
+                  id === "custom"
+                    ? prefs.themePalette === "custom"
+                      ? "custom"
+                      : prefs.themePalette
+                    : "a",
+              });
+            }}
+            onOpenAppearance={() => openSettings("appearance")}
+          />
           <button type="button" onClick={() => setShowHelp(true)} disabled={busy}>
-            {i18n(prefs.locale || "zh-CN", "welcome.help")}
+            {i18n(loc, "toolbar.help")}
           </button>
           <button
             type="button"
             onClick={() => openSettings("about")}
             disabled={busy}
-            title={`关于青枝 v${appVersion}`}
+            title={i18n(loc, "toolbar.aboutTitle").replace("{v}", appVersion)}
           >
-            {i18n(prefs.locale || "zh-CN", "nav.about")}
+            {i18n(loc, "nav.about")}
           </button>
           <div className="repo-title">
             <strong title={repoPath ?? undefined}>{status?.branch ?? "…"}</strong>
@@ -5683,7 +3136,10 @@ export default function App() {
               {folderName(repoPath)}
             </span>
             {status && (ahead > 0 || behind > 0) && (
-              <span className="sync-badge" title="相对远程：本地超前 / 落后">
+              <span
+                className="sync-badge"
+                title={i18n(loc, "toolbar.syncAheadBehind")}
+              >
                 {ahead > 0 ? `↑${ahead}` : ""}
                 {ahead > 0 && behind > 0 ? " " : ""}
                 {behind > 0 ? `↓${behind}` : ""}
@@ -5702,44 +3158,50 @@ export default function App() {
                   : ""
             }`}
             disabled={busy}
-            title="远程账号登录"
+            title={i18n(loc, "toolbar.authTitle")}
             onClick={() => openSettingsAuth()}
           >
             {accounts?.github.loggedIn || accounts?.gitee.loggedIn
               ? [
                   accounts?.github.loggedIn ? `GH:${accounts.github.login}` : null,
-                  accounts?.gitee.loggedIn ? `码云:${accounts.gitee.login}` : null,
+                  accounts?.gitee.loggedIn
+                    ? `${i18n(loc, "toolbar.giteeShort")}:${accounts.gitee.login}`
+                    : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")
               : sessionWarnings.length > 0
-                ? "登录已失效"
-                : "未登录"}
+                ? i18n(loc, "toolbar.sessionExpired")
+                : i18n(loc, "toolbar.loggedOut")}
           </button>
-          <div className="sync-actions" role="group" aria-label="同步">
+          <div
+            className="sync-actions"
+            role="group"
+            aria-label={i18n(loc, "toolbar.syncGroup")}
+          >
             <button
               type="button"
               className="tool-btn"
               disabled={busy}
               onClick={() => void cloneRepo()}
-              title="克隆到空文件夹"
+              title={i18n(loc, "toolbar.cloneTitle")}
             >
-            克隆
-          </button>
+              {i18n(loc, "toolbar.clone")}
+            </button>
 
             <div
               className={`tool-split${pullMenuOpen ? " is-open" : ""}${
                 behind > 0 ? " is-emphasis" : ""
               }`}
             >
-          <button
-            type="button"
+              <button
+                type="button"
                 className="tool-split-main"
-            disabled={busy}
+                disabled={busy}
                 title={
                   pullMode === "rebase"
-                    ? "变基拉取（Ctrl+Shift+L）"
-                    : "拉取并合并到当前分支（Ctrl+Shift+L）"
+                    ? i18n(loc, "toolbar.pullRebaseTitle")
+                    : i18n(loc, "toolbar.pullMergeTitle")
                 }
                 onClick={() => {
                   setPullMenuOpen(false);
@@ -5752,16 +3214,19 @@ export default function App() {
                 {busy
                   ? "…"
                   : behind > 0
-                    ? `拉取 ↓${behind}`
+                    ? i18n(loc, "toolbar.pullBehind").replace(
+                        "{n}",
+                        String(behind),
+                      )
                     : pullMode === "rebase"
-                      ? "变基拉取"
-                      : "拉取"}
-          </button>
-          <button
-            type="button"
+                      ? i18n(loc, "toolbar.pullRebase")
+                      : i18n(loc, "toolbar.pull")}
+              </button>
+              <button
+                type="button"
                 className="tool-split-caret"
-            disabled={busy}
-                title="拉取 / 获取选项"
+                disabled={busy}
+                title={i18n(loc, "toolbar.pullOptions")}
                 aria-expanded={pullMenuOpen}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
@@ -5771,18 +3236,18 @@ export default function App() {
                 }}
               >
                 ▾
-          </button>
+              </button>
               {pullMenuOpen && (
                 <div
                   className="push-menu"
                   role="menu"
                   onMouseDown={(event) => event.stopPropagation()}
                 >
-          <button
-            type="button"
+                  <button
+                    type="button"
                     role="menuitem"
                     className={pullMode === "merge" ? "is-active" : undefined}
-            disabled={busy}
+                    disabled={busy}
                     onClick={() => {
                       setPullMode("merge");
                       setPullMenuOpen(false);
@@ -5792,9 +3257,9 @@ export default function App() {
                       );
                     }}
                   >
-                    <strong>拉取（合并）</strong>
-                    <span>下载并合并进当前分支</span>
-          </button>
+                    <strong>{i18n(loc, "toolbar.pullMerge")}</strong>
+                    <span>{i18n(loc, "toolbar.pullMergeDesc")}</span>
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
@@ -5809,8 +3274,8 @@ export default function App() {
                       );
                     }}
                   >
-                    <strong>拉取（变基）</strong>
-                    <span>把本地提交接到远程之后</span>
+                    <strong>{i18n(loc, "toolbar.pullRebaseItem")}</strong>
+                    <span>{i18n(loc, "toolbar.pullRebaseDesc")}</span>
                   </button>
                   <div className="push-menu-sep" role="separator" />
                   <button
@@ -5827,8 +3292,8 @@ export default function App() {
                       );
                     }}
                   >
-                    <strong>仅获取</strong>
-                    <span>只更新远程信息，不改本地文件</span>
+                    <strong>{i18n(loc, "toolbar.fetchOnly")}</strong>
+                    <span>{i18n(loc, "toolbar.fetchOnlyDesc")}</span>
                   </button>
                   {remotes.length > 1 && (
                     <button
@@ -5843,7 +3308,7 @@ export default function App() {
                         );
                       }}
                     >
-                      <strong>获取全部远程</strong>
+                      <strong>{i18n(loc, "toolbar.fetchAll")}</strong>
                       <span>fetch --all --prune</span>
                     </button>
                   )}
@@ -5861,7 +3326,12 @@ export default function App() {
                         );
                       }}
                     >
-                      <strong>获取 {r.name}</strong>
+                      <strong>
+                        {i18n(loc, "toolbar.fetchRemote").replace(
+                          "{remote}",
+                          r.name,
+                        )}
+                      </strong>
                       <span className="muted small">{r.url}</span>
                     </button>
                   ))}
@@ -5887,7 +3357,7 @@ export default function App() {
                           mirrorDirection === "gitee-to-github"
                         ? `${mirrorButtonLabel}：推送 Gitee，再触发 Actions 同步 GitHub（Ctrl+Shift+P）`
                         : `${mirrorButtonLabel}：按设置方向本机依次推送（Ctrl+Shift+P）`
-                    : "推送到远程（Ctrl+Shift+P）"
+                    : i18n(loc, "toolbar.pushTitle")
                 }
                 onClick={() => {
                   setPushMenuOpen(false);
@@ -5915,18 +3385,26 @@ export default function App() {
                     : ahead > 0
                       ? activePushRemote &&
                         activePushRemote !== defaultRemoteName
-                        ? `推送 ${activePushRemote} ↑${ahead}`
-                        : `推送 ↑${ahead}`
+                        ? i18n(loc, "toolbar.pushToAhead")
+                            .replace("{remote}", activePushRemote)
+                            .replace("{n}", String(ahead))
+                        : i18n(loc, "toolbar.pushAhead").replace(
+                            "{n}",
+                            String(ahead),
+                          )
                       : activePushRemote &&
                           activePushRemote !== defaultRemoteName
-                        ? `推送 ${activePushRemote}`
-                        : "推送"}
+                        ? i18n(loc, "toolbar.pushTo").replace(
+                            "{remote}",
+                            activePushRemote,
+                          )
+                        : i18n(loc, "toolbar.push")}
               </button>
               <button
                 type="button"
                 className="tool-split-caret"
                 disabled={busy}
-                title="推送选项"
+                title={i18n(loc, "toolbar.pushOptions")}
                 aria-expanded={pushMenuOpen}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
@@ -5978,7 +3456,9 @@ export default function App() {
                         <span className="muted small">
                           {r.name}
                           {r.url ? ` · ${r.url}` : ""}
-                          {isDefault ? " · 默认" : ""}
+                          {isDefault
+                            ? ` · ${i18n(loc, "toolbar.defaultRemote")}`
+                            : ""}
                         </span>
                       </button>
                     );
@@ -6001,13 +3481,13 @@ export default function App() {
                       <span>
                         {prefs.mirrorSyncMethod === "actions" &&
                         mirrorDirection === "github-to-gitee"
-                          ? "先推 GitHub，由 Actions 自动同步到 Gitee"
+                          ? i18n(loc, "toolbar.mirrorActionsGhGe")
                           : prefs.mirrorSyncMethod === "actions" &&
                               mirrorDirection === "gitee-to-github"
-                            ? "先推 Gitee，再触发 Actions 同步 GitHub"
+                            ? i18n(loc, "toolbar.mirrorActionsGeGh")
                             : mirrorDirection === "github-to-gitee"
-                              ? "本机：GitHub → Gitee（设置可改方向）"
-                              : "本机：Gitee → GitHub（设置可改方向）"}
+                              ? i18n(loc, "toolbar.mirrorLocalGhGe")
+                              : i18n(loc, "toolbar.mirrorLocalGeGh")}
                       </span>
                     </button>
                   )}
@@ -6042,10 +3522,13 @@ export default function App() {
                       );
                     }}
                   >
-                    <strong>强制推送</strong>
+                    <strong>{i18n(loc, "toolbar.forcePush")}</strong>
                     <span>
-                      覆盖
-                      {activePushRemote ? ` ${activePushRemote}` : "远程"}
+                      {i18n(loc, "toolbar.forcePushDesc").replace(
+                        "{remote}",
+                        activePushRemote ||
+                          i18n(loc, "toolbar.forcePushRemote"),
+                      )}
                     </span>
                   </button>
                 </div>
@@ -6300,19 +3783,196 @@ export default function App() {
         </div>
       ) : null}
       {showSettings && renderSettings()}
-      {showHelp && renderHelp()}
+      {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
       {/* about moved into settings */}
-      {renderPublishDialog()}
-      {renderSyncDialog()}
-      {renderResetDialog()}
-      {renderRenameDialog()}
-      {renderCheckoutDialog()}
-      {renderCloneDialog()}
-      {renderUpstreamDialog()}
-      {renderLargeCommitDialog()}
+      {publishDialog && (
+        <PublishRemotesDialog
+          draft={publishDraft}
+          busy={busy}
+          githubLoggedIn={Boolean(accounts?.github.loggedIn)}
+          giteeLoggedIn={Boolean(accounts?.gitee.loggedIn)}
+          onDraftChange={setPublishDraft}
+          onClose={() => setPublishDialog(null)}
+          onPublish={() => {
+            const target = publishDialog.path;
+            const name = publishDraft.name.trim();
+            const ghOk = Boolean(accounts?.github.loggedIn);
+            const geOk = Boolean(accounts?.gitee.loggedIn);
+            const toGithub = publishDraft.toGithub && ghOk;
+            const toGitee = publishDraft.toGitee && geOk;
+            if (!ensureFeature("publishRemote")) return;
+            if (!toGithub && !toGitee) {
+              if (!ghOk && !geOk) {
+                promptPlatformLogin("github", "创建远程仓库");
+              }
+              return;
+            }
+            if (toGithub && !requirePlatformLogin("github", "创建 GitHub 仓库"))
+              return;
+            if (toGitee && !requirePlatformLogin("gitee", "创建 Gitee 仓库"))
+              return;
+            setPublishDialog(null);
+            void runAction(
+              () =>
+                api.publishRemotes(target, name, {
+                  toGithub,
+                  toGitee,
+                  privateRepo: publishDraft.privateRepo,
+                }),
+              "正在创建远程仓库…",
+            );
+          }}
+        />
+      )}
+      {syncDialog && repoPath && (
+        <SyncConflictDialog
+          kind={syncDialog}
+          busy={busy}
+          onClose={() => setSyncDialog(null)}
+          onKeepBoth={() => {
+            setSyncDialog(null);
+            void runAction(async () => {
+              const merged = await api.pull(repoPath, true);
+              try {
+                const pushed = await api.push(repoPath, false);
+                return `${merged}\n${pushed}`;
+              } catch {
+                return `${merged}\n合并完成。若有冲突请先处理，然后再点「推送」。`;
+              }
+            }, "正在合并两边历史…");
+          }}
+          onForcePush={() => {
+            if (!ensureFeature("push") || !ensureFeature("forcePush")) return;
+            withConfirm(
+              "将用本地提交覆盖远程，远程多出来的提交会丢失。确定继续？",
+              () => {
+                setSyncDialog(null);
+                void runAction(
+                  () => api.push(repoPath, true, null, activePushRemote),
+                  "正在强制推送…",
+                );
+              },
+            );
+          }}
+          onPullThenPush={() => {
+            setSyncDialog(null);
+            void runAction(async () => {
+              await api.pull(repoPath);
+              return api.push(repoPath, false, null, activePushRemote);
+            }, "正在拉取并推送…");
+          }}
+        />
+      )}
+      {resetTarget && repoPath && (
+        <ResetCommitDialog
+          commit={resetTarget}
+          busy={busy}
+          onClose={() => setResetTarget(null)}
+          onReset={(mode) => {
+            void (async () => {
+              if (mode === "hard") {
+                if (!ensureFeature("destructive")) return;
+                const ok = await confirmAction(
+                  `硬重置到 ${resetTarget.shortHash}？\n工作区和暂存区都会回到该提交，未提交改动将丢失，且无法用本工具恢复。`,
+                  { title: "硬重置", danger: true, confirmLabel: "硬重置" },
+                );
+                if (!ok) return;
+              }
+              const hash = resetTarget.hash;
+              setResetTarget(null);
+              void runAction(
+                () => api.resetCommit(repoPath, hash, mode),
+                mode === "hard"
+                  ? "正在硬重置…"
+                  : mode === "soft"
+                    ? "正在软重置…"
+                    : "正在混合重置…",
+              );
+            })();
+          }}
+        />
+      )}
+      {renameTarget && repoPath && (
+        <RenameBranchDialog
+          target={renameTarget}
+          busy={busy}
+          onChange={setRenameTarget}
+          onClose={() => setRenameTarget(null)}
+          onSubmit={(oldName, next) => {
+            setRenameTarget(null);
+            void runAction(
+              () => api.branchRename(repoPath, oldName, next),
+              "正在重命名分支…",
+            );
+          }}
+        />
+      )}
+      {checkoutTarget && repoPath && (
+        <CheckoutCommitDialog
+          target={checkoutTarget}
+          busy={busy}
+          onChange={setCheckoutTarget}
+          onClose={() => setCheckoutTarget(null)}
+          onSubmit={(commit, branch) => {
+            setCheckoutTarget(null);
+            withConfirm(
+              branch
+                ? `从 ${commit.shortHash} 创建并切换到分支「${branch}」？`
+                : `游离检出到 ${commit.shortHash}？当前不在任何分支上。`,
+              () => {
+                void runAction(
+                  () =>
+                    api.checkoutCommit(repoPath, commit.hash, branch || null),
+                  "正在检出…",
+                );
+              },
+            );
+          }}
+        />
+      )}
+      {cloneDialog && (
+        <CloneDialog
+          state={cloneDialog}
+          onChange={setCloneDialog}
+          onClose={() => setCloneDialog(null)}
+          onConfirm={() => void confirmClone()}
+        />
+      )}
+      {upstreamTarget && repoPath && (
+        <UpstreamDialog
+          target={upstreamTarget}
+          remotes={remotes}
+          remoteBranches={remoteBranches}
+          busy={busy}
+          onChange={setUpstreamTarget}
+          onClose={() => setUpstreamTarget(null)}
+          onSubmit={(remote, branch, local) => {
+            setUpstreamTarget(null);
+            void runAction(
+              () => api.branchSetUpstream(repoPath, remote, branch, local),
+              "正在设置上游…",
+            );
+          }}
+        />
+      )}
+      {largeCommit && (
+        <LargeCommitDialog
+          state={largeCommit}
+          onChange={setLargeCommit}
+          onClose={() => setLargeCommit(null)}
+          onConfirm={() => void confirmLargeCommit()}
+        />
+      )}
       {renderRebaseInteractiveDialog()}
 
-      {renderRepoTabs()}
+      <RepoTabs
+        openRepos={openRepos}
+        repoPath={repoPath}
+        busy={busy}
+        onOpen={(path) => void openFolder(path)}
+        onClose={closeRepoTab}
+        onGoHome={goHome}
+      />
 
       <div className="main">
         <aside className="sidebar">
@@ -6320,24 +3980,28 @@ export default function App() {
             <input
               value={fileQuery}
               onChange={(e) => setFileQuery(e.target.value)}
-              placeholder="筛选文件路径…"
-              aria-label="筛选文件路径"
+              placeholder={i18n(loc, "sidebar.filterPlaceholder")}
+              aria-label={i18n(loc, "sidebar.filterPlaceholder")}
             />
-            <div className="filter-chips" role="group" aria-label="改动筛选">
+            <div
+              className="filter-chips"
+              role="group"
+              aria-label={i18n(loc, "sidebar.filterAria")}
+            >
               {(
                 [
-                  ["all", "全部"],
-                  ["conflict", "冲突"],
-                  ["untracked", "未跟踪"],
+                  ["all", "sidebar.filterAll"],
+                  ["conflict", "sidebar.filterConflict"],
+                  ["untracked", "sidebar.filterUntracked"],
                 ] as const
-              ).map(([id, label]) => (
+              ).map(([id, key]) => (
                 <button
                   key={id}
                   type="button"
                   className={fileFilter === id ? "active" : undefined}
                   onClick={() => setFileFilter(id)}
                 >
-                  {label}
+                  {i18n(loc, key)}
                   {id === "conflict" && conflictFiles.length > 0
                     ? ` ${conflictFiles.length}`
                     : ""}
@@ -6347,7 +4011,7 @@ export default function App() {
           </div>
           <div className="sidebar-scroll">
           <ChangeList
-            title="已暂存"
+            title={i18n(loc, "sidebar.staged")}
             sectionId="staged"
             stickyTop="0"
             files={filteredStaged}
@@ -6359,7 +4023,7 @@ export default function App() {
             onFileHistory={(path) => void loadFileHistory(path)}
           />
           <ChangeList
-            title="未暂存"
+            title={i18n(loc, "sidebar.unstaged")}
             sectionId="unstaged"
             stickyTop="0"
             files={filteredUnstaged}
@@ -6368,7 +4032,10 @@ export default function App() {
             busy={busy}
             onSelect={(path) => setSelected({ path, staged: false })}
             onStage={(paths) => runAction(() => api.stageFiles(repoPath, paths))}
-            onDiscard={(paths) => runAction(() => api.discardFiles(repoPath, paths))}
+            onDiscard={(paths) => {
+              if (!ensureFeature("destructive")) return;
+              void runAction(() => api.discardFiles(repoPath, paths));
+            }}
             onIgnore={(paths) =>
               void runAction(
                 () => api.addGitignore(repoPath, paths),
@@ -6379,7 +4046,7 @@ export default function App() {
           />
 
           <SidebarSection
-            title="分支"
+            title={i18n(loc, "sidebar.branches")}
             sectionId="branches"
             count={branches.length}
             stickyTop="0"
@@ -6425,12 +4092,12 @@ export default function App() {
                     <button
                       type="button"
                       disabled={busy}
-                      title="重命名分支"
+                      title={i18n(loc, "sidebar.renameTitle")}
                       onClick={() =>
                         setRenameTarget({ oldName: b.name, value: b.name })
                       }
                     >
-                      重命名
+                      {i18n(loc, "sidebar.rename")}
                     </button>
                     {remotes.length > 0 && (
                       <button
@@ -6438,8 +4105,11 @@ export default function App() {
                         disabled={busy}
                         title={
                           b.upstream
-                            ? `当前上游：${b.upstream}（点击更改）`
-                            : "设置上游跟踪分支"
+                            ? i18n(loc, "sidebar.upstreamCurrent").replace(
+                                "{u}",
+                                b.upstream,
+                              )
+                            : i18n(loc, "sidebar.setUpstreamTitle")
                         }
                         onClick={() => {
                           const remote =
@@ -6459,7 +4129,9 @@ export default function App() {
                           });
                         }}
                       >
-                        {b.upstream ? "上游" : "设上游"}
+                        {b.upstream
+                          ? i18n(loc, "sidebar.upstream")
+                          : i18n(loc, "sidebar.setUpstream")}
                       </button>
                     )}
                   {!b.isCurrent && (
@@ -6503,7 +4175,7 @@ export default function App() {
                           })
                         }
                       >
-                        删除
+                        {i18n(loc, "sidebar.delete")}
                       </button>
                   )}
                   </span>
@@ -6515,8 +4187,8 @@ export default function App() {
               <input
                 value={newBranch}
                 onChange={(e) => setNewBranch(e.target.value)}
-                placeholder="新分支名"
-                  aria-label="新分支名"
+                placeholder={i18n(loc, "sidebar.newBranchPh")}
+                  aria-label={i18n(loc, "sidebar.newBranchPh")}
               />
               <button
                 type="button"
@@ -6529,13 +4201,13 @@ export default function App() {
                   })
                 }
               >
-                新建
+                {i18n(loc, "sidebar.newBranch")}
               </button>
                 <button
                   type="button"
                   className="danger"
                   disabled={busy}
-                  title="清理未跟踪文件（先预览）"
+                  title={i18n(loc, "sidebar.cleanTitle")}
                   onClick={() => {
                     void runAction(async () => {
                       const preview = await api.cleanFiles(
@@ -6550,7 +4222,7 @@ export default function App() {
                         {
                           title: "清理未跟踪文件",
                           danger: true,
-                          confirmLabel: "清理",
+                          confirmLabel: i18n(loc, "sidebar.clean"),
                         },
                       );
                       if (
@@ -6566,7 +4238,7 @@ export default function App() {
                     }, "正在清理…");
                   }}
                 >
-                  清理
+                  {i18n(loc, "sidebar.clean")}
               </button>
             </div>
               <div className="branch-tool-row">
@@ -6574,9 +4246,9 @@ export default function App() {
                 value={mergeTarget}
                 onChange={(e) => setMergeTarget(e.target.value)}
                 disabled={busy}
-                  aria-label="合并分支"
+                  aria-label={i18n(loc, "sidebar.merge")}
               >
-                  <option value="">合并到当前…</option>
+                  <option value="">{i18n(loc, "sidebar.mergePh")}</option>
                 {branches
                   .filter((b) => !b.isCurrent)
                   .map((b) => (
@@ -6597,7 +4269,7 @@ export default function App() {
                     })
                   }
               >
-                合并
+                {i18n(loc, "sidebar.merge")}
               </button>
             </div>
               <div className="branch-tool-row">
@@ -6605,9 +4277,9 @@ export default function App() {
                   value={rebaseTarget}
                   onChange={(e) => setRebaseTarget(e.target.value)}
                   disabled={busy}
-                  aria-label="变基目标"
+                  aria-label={i18n(loc, "sidebar.rebase")}
                 >
-                  <option value="">变基到…</option>
+                  <option value="">{i18n(loc, "sidebar.rebasePh")}</option>
                   {branches
                     .filter((b) => !b.isCurrent)
                     .map((b) => (
@@ -6619,7 +4291,7 @@ export default function App() {
                 <button
                   type="button"
                   disabled={busy || !rebaseTarget}
-                  title="把当前分支的提交接到所选分支最新提交之后"
+                  title={i18n(loc, "sidebar.rebaseTitle")}
                   onClick={() =>
                     withConfirm(
                       `把当前分支变基到「${rebaseTarget}」？\n历史可能被改写；若已推送，之后可能需要强制推送。`,
@@ -6632,12 +4304,12 @@ export default function App() {
                     )
                   }
                 >
-                  变基
+                  {i18n(loc, "sidebar.rebase")}
                 </button>
                 <button
                   type="button"
                   disabled={busy || !rebaseTarget}
-                  title="调整提交顺序，并可 squash / fixup / drop"
+                  title={i18n(loc, "sidebar.interactiveTitle")}
                   onClick={() => {
                     void runAction(async () => {
                       const commits = await api.getRebaseTodo(
@@ -6657,14 +4329,14 @@ export default function App() {
                     }, "正在准备交互变基…");
                   }}
                 >
-                  交互
+                  {i18n(loc, "sidebar.interactive")}
                 </button>
           </div>
             </div>
           </SidebarSection>
 
           <SidebarSection
-            title="远程分支"
+            title={i18n(loc, "sidebar.remotes")}
             sectionId="remote-branches"
             count={remoteBranches.length}
             stickyTop="0"
@@ -6739,14 +4411,19 @@ export default function App() {
                                   )
                                 }
                               >
-                                {rb.hasLocal ? "切到本地" : "拉到本地"}
+                                {rb.hasLocal
+                                  ? i18n(loc, "sidebar.checkoutLocal")
+                                  : i18n(loc, "sidebar.pullLocal")}
                               </button>
                               <button
                                 type="button"
                                 className="danger"
                                 disabled={busy}
-                                title={`从 ${group.platform}（${group.remoteName}）删除远程分支`}
-                                onClick={() =>
+                                title={i18n(loc, "sidebar.deleteRemoteTitle")
+                                  .replace("{platform}", group.platform)
+                                  .replace("{remote}", group.remoteName)}
+                                onClick={() => {
+                                  if (!ensureFeature("push")) return;
                                   withConfirm(
                                     `从 ${group.platform}（远程名 ${group.remoteName}）删除分支「${rb.branch}」？\n完整名：${rb.name}\n本地同名分支不会被删。`,
                                     () => {
@@ -6759,10 +4436,10 @@ export default function App() {
                                         `正在从 ${group.platform} 删除远程分支…`,
                                       );
                                     },
-                                  )
-                                }
+                                  );
+                                }}
                               >
-                                删除
+                                {i18n(loc, "sidebar.delete")}
                               </button>
                             </span>
                           </li>
@@ -6778,7 +4455,7 @@ export default function App() {
 
           <div className="panel commit-panel">
             <div className="panel-header">
-              <strong>提交</strong>
+              <strong>{i18n(loc, "commit.title")}</strong>
               {identitySaved ? (
                 <button
                   type="button"
@@ -6793,14 +4470,14 @@ export default function App() {
                   className="linkish muted small"
                   onClick={() => openSettings("identity")}
                 >
-                  去设置里填写名字和邮箱
+                  {i18n(loc, "commit.setIdentity")}
                 </button>
               )}
             </div>
             <textarea
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="提交说明"
+              placeholder={i18n(loc, "commit.messagePh")}
               rows={3}
             />
             <div className="commit-actions">
@@ -6813,45 +4490,43 @@ export default function App() {
                   staged.length === 0 ||
                   !identitySaved
                 }
-                title="提交（Ctrl+Enter）；超过 100MB 的文件会先提示"
+                title={i18n(loc, "commit.doTitle")}
                 onClick={() => void requestCommit("commit")}
               >
-                提交 {staged.length > 0 ? `(${staged.length})` : ""}
+                {i18n(loc, "commit.do")}{" "}
+                {staged.length > 0 ? `(${staged.length})` : ""}
               </button>
               <button
                 type="button"
                 disabled={busy || !identitySaved || commits.length === 0}
-                title="修改最近一次未推送的提交"
+                title={i18n(loc, "commit.amendTitle")}
                 onClick={() =>
                   withConfirm(
-                      message.trim()
-                        ? "用当前说明修改最近一次提交？"
-                        : "保留原说明，把已暂存改动并入最近一次提交？",
+                    message.trim()
+                      ? i18n(loc, "commit.amendAskMsg")
+                      : i18n(loc, "commit.amendAskKeep"),
                     () => {
                       void requestCommit("amend");
                     },
                   )
                 }
               >
-                修改上次
+                {i18n(loc, "commit.amend")}
               </button>
               <button
                 type="button"
                 disabled={busy || commits.length === 0}
-                title="撤销最近一次未推送的提交，改动回到暂存区"
+                title={i18n(loc, "commit.undoTitle")}
                 onClick={() =>
-                  withConfirm(
-                    "撤销最近一次提交？说明会去掉，文件改动仍留在暂存区。已推送的提交不能撤销。",
-                    () => {
-                      void runAction(
-                        () => api.undoCommit(repoPath),
-                        "正在撤销上次提交…",
-                      );
-                    },
-                  )
+                  withConfirm(i18n(loc, "commit.undoAsk"), () => {
+                    void runAction(
+                      () => api.undoCommit(repoPath),
+                      "正在撤销上次提交…",
+                    );
+                  })
                 }
               >
-                撤销上次
+                {i18n(loc, "commit.undo")}
               </button>
             </div>
           </div>
@@ -6871,6 +4546,7 @@ export default function App() {
           overviewGiteeOwner={releaseGiteeTarget.owner}
           overviewGiteeRepo={releaseGiteeTarget.repo}
           overviewRepoPath={repoPath}
+          themeStyle={prefs.themeStyle}
           diffPath={selected?.path ?? null}
           diffStaged={selected?.staged ?? false}
           diffText={diff}
@@ -7143,28 +4819,36 @@ export default function App() {
           releaseProgress={releaseProgress}
           onRunCommand={(line) => {
             if (busyRef.current) return;
-            setTerminal((prev) => `${prev}$ ${line}\n`);
-            busyRef.current = true;
-            setBusy(true);
-            setNotice("正在执行命令…");
-            setError(null);
-            void api
-              .runCommand(repoPath, line)
-              .then(async (output) => {
-                if (output.trim()) {
-                  setTerminal((prev) => `${prev}${output.trimEnd()}\n`);
-                }
-                setNotice("命令已执行");
-                await refresh(repoPath);
-              })
-              .catch((e) => {
-                const message = String(e);
-                setTerminal((prev) => `${prev}${message}\n`);
-                setNotice(null);
-                setError(failureLine(e));
-                busyRef.current = false;
-                setBusy(false);
-              });
+            if (!ensureFeature("terminal")) return;
+            void (async () => {
+              const ok = await confirmAction(
+                `在仓库目录执行命令？\n\n${line}\n\n可在设置 → 权限中关闭「内置终端」。`,
+                { title: "执行终端命令", danger: true, confirmLabel: "执行" },
+              );
+              if (!ok) return;
+              setTerminal((prev) => `${prev}$ ${line}\n`);
+              busyRef.current = true;
+              setBusy(true);
+              setNotice("正在执行命令…");
+              setError(null);
+              void api
+                .runCommand(repoPath, line)
+                .then(async (output) => {
+                  if (output.trim()) {
+                    setTerminal((prev) => `${prev}${output.trimEnd()}\n`);
+                  }
+                  setNotice("命令已执行");
+                  await refresh(repoPath);
+                })
+                .catch((e) => {
+                  const message = String(e);
+                  setTerminal((prev) => `${prev}${message}\n`);
+                  setNotice(null);
+                  setError(failureLine(e));
+                  busyRef.current = false;
+                  setBusy(false);
+                });
+            })();
           }}
           busy={busy}
         />

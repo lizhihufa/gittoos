@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t as i18n } from "../i18n";
 import type { RemoteInfo } from "../types";
 
 export type IdentityRemoteDraft = {
@@ -10,6 +11,7 @@ export type IdentityRemoteDraft = {
 };
 
 type Props = {
+  locale?: string;
   repoPath: string | null;
   remotesCount: number;
   remotes?: RemoteInfo[];
@@ -30,6 +32,7 @@ type Props = {
  * Local drafts so typing does not re-render the whole App (was very laggy).
  */
 export function IdentityRemotePane({
+  locale = "zh-CN",
   repoPath,
   remotesCount,
   remotes = [],
@@ -45,6 +48,7 @@ export function IdentityRemotePane({
   onRemoveRemote,
   onAddRemote,
 }: Props) {
+  const loc = locale || "zh-CN";
   const [name, setName] = useState(initialName);
   const [email, setEmail] = useState(initialEmail);
   const [remote, setRemote] = useState(initialRemote);
@@ -82,22 +86,22 @@ export function IdentityRemotePane({
   return (
     <section className="settings-section">
       <div className="settings-pane-intro">
-        <h4>身份与远程</h4>
-        <p className="muted small">提交署名、远程 origin 与克隆地址。</p>
+        <h4>{i18n(loc, "identity.title")}</h4>
+        <p className="muted small">{i18n(loc, "identity.hint")}</p>
       </div>
 
       <div className="settings-card">
         <label className="settings-field">
-          <span>名称</span>
+          <span>{i18n(loc, "identity.name")}</span>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="你的名字"
+            placeholder={i18n(loc, "identity.namePh")}
             disabled={!repoPath}
           />
         </label>
         <label className="settings-field">
-          <span>邮箱</span>
+          <span>{i18n(loc, "identity.email")}</span>
           <input
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -115,32 +119,32 @@ export function IdentityRemotePane({
               onChange={(e) => onSaveGloballyChange(e.target.checked)}
             />
             <span className="pref-card-text">
-              <strong>应用到本机其他仓库</strong>
-              <span>勾选后名称和邮箱写入全局 Git 配置</span>
+              <strong>{i18n(loc, "identity.applyGlobal")}</strong>
+              <span>{i18n(loc, "identity.applyGlobalDesc")}</span>
             </span>
             <span className="pref-switch" aria-hidden />
           </label>
         ) : (
-          <p className="muted small">打开仓库后可保存名称和邮箱。</p>
+          <p className="muted small">{i18n(loc, "identity.openRepoFirst")}</p>
         )}
       </div>
 
       <div className="settings-card">
         <label className="settings-field">
-          <span>远程地址（origin）</span>
+          <span>{i18n(loc, "identity.origin")}</span>
           <input
             value={remote}
             onChange={(e) => setRemote(e.target.value)}
-            placeholder="https://github.com/用户/仓库.git"
+            placeholder="https://github.com/user/repo.git"
             disabled={!repoPath}
           />
         </label>
         <p className="muted small">
           {repoPath
             ? remotesCount === 0
-              ? "填写后点下方「保存」写入 origin。"
-              : "修改后点下方「保存」覆盖保存 origin。"
-            : "打开仓库后可设置远程地址。"}
+              ? i18n(loc, "identity.originNewHint")
+              : i18n(loc, "identity.originEditHint")
+            : i18n(loc, "identity.originClosed")}
         </p>
         {repoPath && remotes.length > 0 && (
           <ul className="remote-list">
@@ -158,7 +162,7 @@ export function IdentityRemotePane({
                       disabled={busy}
                       onClick={() => onRemoveRemote(r.name)}
                     >
-                      删除
+                      {i18n(loc, "identity.delete")}
                     </button>
                   </span>
                 )}
@@ -171,13 +175,13 @@ export function IdentityRemotePane({
             <input
               value={extraName}
               onChange={(e) => setExtraName(e.target.value)}
-              placeholder="远程名（如 upstream）"
+              placeholder={i18n(loc, "identity.remoteNamePh")}
               disabled={busy}
             />
             <input
               value={extraUrl}
               onChange={(e) => setExtraUrl(e.target.value)}
-              placeholder="https://… 或 git@…"
+              placeholder="https://… or git@…"
               disabled={busy}
             />
             <button
@@ -189,21 +193,19 @@ export function IdentityRemotePane({
                 setExtraUrl("");
               }}
             >
-              添加远程
+              {i18n(loc, "identity.addRemote")}
             </button>
           </div>
         )}
         <label className="settings-field">
-          <span>克隆地址</span>
+          <span>{i18n(loc, "identity.cloneUrl")}</span>
           <input
             value={clone}
             onChange={(e) => setClone(e.target.value)}
-            placeholder="https://github.com/用户/仓库.git"
+            placeholder="https://github.com/user/repo.git"
           />
         </label>
-        <p className="muted small">
-          填写后点「保存」写入；也可直接点工具栏「克隆」选择空文件夹克隆。
-        </p>
+        <p className="muted small">{i18n(loc, "identity.cloneHint")}</p>
         <button
           type="button"
           className="primary"
@@ -218,7 +220,7 @@ export function IdentityRemotePane({
             })
           }
         >
-          保存
+          {i18n(loc, "identity.save")}
         </button>
       </div>
     </section>

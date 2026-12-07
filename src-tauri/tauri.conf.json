@@ -42,8 +42,7 @@
             "C:/Windows/Web/Wallpaper/**/*",
             "C:/Windows/Web/Screen/**/*",
             "**/Microsoft/Windows/Themes/**/*",
-            "**/ContentDeliveryManager*/**/*",
-            "**/*"
+            "**/ContentDeliveryManager*/**/*"
           ]
         }
       }

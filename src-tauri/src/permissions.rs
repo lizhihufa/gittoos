@@ -19,6 +19,10 @@ pub struct FeaturePermissions {
     pub wiki: bool,
     #[serde(default = "default_true")]
     pub mirror: bool,
+    #[serde(default = "default_true")]
+    pub destructive: bool,
+    #[serde(default = "default_true")]
+    pub terminal: bool,
 }
 
 fn default_true() -> bool {
@@ -34,6 +38,8 @@ impl Default for FeaturePermissions {
             release: true,
             wiki: true,
             mirror: true,
+            destructive: true,
+            terminal: true,
         }
     }
 }
@@ -75,6 +81,8 @@ pub fn require(app: &AppHandle, key: &str) -> Result<(), String> {
         "release" => p.release,
         "wiki" => p.wiki,
         "mirror" => p.mirror,
+        "destructive" => p.destructive,
+        "terminal" => p.terminal,
         _ => true,
     };
     if ok {
@@ -87,6 +95,8 @@ pub fn require(app: &AppHandle, key: &str) -> Result<(), String> {
         "release" => "Release 发布",
         "wiki" => "Wiki 编辑",
         "mirror" => "镜像同步",
+        "destructive" => "破坏性操作",
+        "terminal" => "内置终端",
         other => other,
     };
     Err(denied(label))

@@ -49,6 +49,39 @@ function onKeyDown(e: KeyboardEvent) {
   }
 }
 
+/** True for text fields / rich editors where paste & edit menus are needed. */
+export function isEditableContextTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (
+    target.closest(
+      'input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable=true]',
+    )
+  ) {
+    return true;
+  }
+  // Wiki / Release markdown hosts (Vditor + fallback textarea wrappers)
+  if (
+    target.closest(
+      ".wiki-textarea, .release-notes-input, .live-md-vditor, .live-md-vditor-host, .vditor",
+    )
+  ) {
+    return true;
+  }
+  // Explicit opt-in for custom app menus that need the event
+  if (target.closest("[data-allow-context-menu]")) return true;
+  return false;
+}
+
+/**
+ * Block the WebView native context menu (often Chinese on zh Windows).
+ * Editable fields and Wiki/Release editors are exempt so paste / MD insert still work.
+ * App-owned menus (history, etc.) still receive the event; only the browser default is stopped.
+ */
+function onContextMenu(e: MouseEvent) {
+  if (isEditableContextTarget(e.target)) return;
+  e.preventDefault();
+}
+
 function patchClipboard() {
   if (clipboardPatched || typeof navigator === "undefined") return;
   if (!navigator.clipboard?.writeText) return;
@@ -70,5 +103,6 @@ export function installCopyGuard() {
   document.addEventListener("copy", blockIfNeeded, true);
   document.addEventListener("cut", blockIfNeeded, true);
   document.addEventListener("keydown", onKeyDown, true);
+  document.addEventListener("contextmenu", onContextMenu, true);
   patchClipboard();
 }

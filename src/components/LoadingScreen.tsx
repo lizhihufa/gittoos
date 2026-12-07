@@ -1,14 +1,15 @@
-import type { ThemeStyleId } from "../themeCatalog";
-import { ThemeBrandIcon } from "../themeIcons";
+import { t as i18n } from "../i18n";
+import { QingzhiBrandMark } from "../themeIcons";
 
 interface Props {
   folderName: string;
   progress: number;
   label: string;
   fromCache?: boolean;
+  locale?: string;
   wallpaperUrl?: string | null;
   wallpaperKind?: "image" | "video" | "none";
-  themeStyle?: ThemeStyleId;
+  themeStyle?: string;
 }
 
 export function LoadingScreen({
@@ -16,11 +17,12 @@ export function LoadingScreen({
   progress,
   label,
   fromCache = false,
+  locale = "zh-CN",
   wallpaperUrl,
   wallpaperKind = "none",
-  themeStyle = "qingzhi",
 }: Props) {
   const pct = Math.max(0, Math.min(100, progress));
+  const loc = locale || "zh-CN";
 
   return (
     <div className="boot-screen" role="status" aria-live="polite">
@@ -43,18 +45,13 @@ export function LoadingScreen({
       </div>
 
       <div className="boot-center">
-        <ThemeBrandIcon
-          styleId={themeStyle}
-          size={72}
-          className="boot-mark"
-        />
-        <p className="boot-brand">青枝</p>
+        <QingzhiBrandMark size={256} className="boot-mark" />
+        <p className="boot-brand">{i18n(loc, "brand.name")}</p>
         <h2 className="boot-title">{folderName}</h2>
         <p className="boot-label">
           {label}
-          {fromCache ? " · 缓存加速" : ""}
+          {fromCache ? ` · ${i18n(loc, "boot.cacheBoost")}` : ""}
         </p>
-        {/* Compact progress under status — also text-free */}
         <div className="boot-progress-mini" aria-hidden>
           <div className="boot-progress-mini-track">
             <div

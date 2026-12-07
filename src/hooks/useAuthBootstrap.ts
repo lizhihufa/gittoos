@@ -6,6 +6,7 @@ import {
   type SetStateAction,
 } from "react";
 import { api } from "../api";
+import { t as i18n } from "../i18n";
 import { failureLine } from "../statusMessage";
 import type {
   AuthAccounts,
@@ -37,6 +38,7 @@ function sleep(ms: number) {
  */
 export function useAuthBootstrap(opts: {
   appVersion: string;
+  locale?: string;
   setGitInfo: (info: GitInfo) => void;
   setTerminal: Dispatch<SetStateAction<string>>;
   setError: (text: string | null) => void;
@@ -49,6 +51,7 @@ export function useAuthBootstrap(opts: {
 }) {
   const {
     appVersion,
+    locale = "zh-CN",
     setGitInfo,
     setTerminal,
     setError,
@@ -128,8 +131,11 @@ export function useAuthBootstrap(opts: {
 
   useEffect(() => {
     let cancelled = false;
+    const loc = locale || "zh-CN";
     void (async () => {
-      setTerminal((prev) => `${prev}# 正在准备 Git…\n`);
+      setTerminal(
+        (prev) => `${prev}# ${i18n(loc, "terminal.preparingGit")}\n`,
+      );
       try {
         const info = await api.getGitInfo();
         if (cancelled) return;
@@ -156,7 +162,7 @@ export function useAuthBootstrap(opts: {
     return () => {
       cancelled = true;
     };
-  }, [refreshAccounts, setError, setGitInfo, setTerminal]);
+  }, [locale, refreshAccounts, setError, setGitInfo, setTerminal]);
 
   useEffect(() => {
     if (!bootReady || !appVersion || appVersion === "…") return;

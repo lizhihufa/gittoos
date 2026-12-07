@@ -16,9 +16,10 @@ import {
 import {
   DEFAULT_THEME_PALETTE,
   DEFAULT_THEME_STYLE,
+  isLockedTheme,
   isThemePaletteId,
-  isThemeStyleId,
   migrateLegacyTheme,
+  normalizeThemeStyleId,
   resolveThemeTokens,
   type ColorScheme,
   type ThemePaletteId,
@@ -28,7 +29,12 @@ import { applyThemeFx } from "./themeFx";
 import { installCopyGuard, setCopyAllowed } from "./copyGuard";
 
 export type { FeaturePermissions, ColorScheme, ThemePaletteId, ThemeStyleId };
-export { THEME_STYLES, getThemeStyle } from "./themeCatalog";
+export {
+  THEME_STYLES,
+  getThemeStyle,
+  getThemePreviewTokens,
+  isLockedTheme,
+} from "./themeCatalog";
 
 const CLONE_KEY = "gittool.cloneUrl";
 const PREFS_KEY = "gittool.prefs";
@@ -38,11 +44,11 @@ export type FontSizeId = "normal" | "large";
 export type WallpaperKind = "none" | "image" | "video";
 
 export interface AppPrefs {
-  /** Visual style family (青枝 / 水墨 / …). */
+  /** Visual style pack (锁定主题 or 自定义). */
   themeStyle: ThemeStyleId;
-  /** Palette within the style, or custom. */
+  /** Only used when themeStyle === "custom". */
   themePalette: ThemePaletteId;
-  /** Used when themePalette === "custom". */
+  /** Used when themeStyle === "custom" && themePalette === "custom". */
   customScheme: ColorScheme;
   customAccent: string;
   customBg: string;
@@ -183,19 +189,12 @@ function parseAppearanceTheme(parsed: Partial<AppPrefs> & { theme?: unknown }): 
   themeStyle: ThemeStyleId;
   themePalette: ThemePaletteId;
 } {
-  if (isThemeStyleId(parsed.themeStyle) && isThemePaletteId(parsed.themePalette)) {
-    return {
-      themeStyle: parsed.themeStyle,
-      themePalette: parsed.themePalette,
-    };
-  }
-  if (isThemeStyleId(parsed.themeStyle)) {
-    return {
-      themeStyle: parsed.themeStyle,
-      themePalette: isThemePaletteId(parsed.themePalette)
-        ? parsed.themePalette
-        : DEFAULT_THEME_PALETTE,
-    };
+  if (parsed.themeStyle != null || parsed.themePalette != null) {
+    const themeStyle = normalizeThemeStyleId(parsed.themeStyle);
+    const themePalette = isThemePaletteId(parsed.themePalette)
+      ? parsed.themePalette
+      : DEFAULT_THEME_PALETTE;
+    return { themeStyle, themePalette };
   }
   return migrateLegacyTheme(parsed.theme);
 }
@@ -326,8 +325,12 @@ export function applyPrefsToDocument(prefs: AppPrefs) {
   const root = document.documentElement;
   const tokens = resolveThemeTokens(prefs);
   root.dataset.themeStyle = prefs.themeStyle;
-  root.dataset.themePalette = prefs.themePalette;
-  root.dataset.theme = `${prefs.themeStyle}-${prefs.themePalette}`;
+  root.dataset.themePalette = isLockedTheme(prefs.themeStyle)
+    ? "locked"
+    : prefs.themePalette;
+  root.dataset.theme = isLockedTheme(prefs.themeStyle)
+    ? prefs.themeStyle
+    : `${prefs.themeStyle}-${prefs.themePalette}`;
   root.dataset.scheme = tokens.scheme;
   root.dataset.fontSize = prefs.fontSize;
   root.lang = prefs.locale || "zh-CN";
@@ -361,6 +364,51 @@ export function applyPrefsToDocument(prefs: AppPrefs) {
   root.style.setProperty("--header-bg", tokens.headerBg);
   root.style.setProperty("--btn-bg", tokens.btnBg);
   root.style.setProperty("--btn-hover-border", tokens.btnHoverBorder);
+
+  // Asset-backed themes: keep CSS vars fresh for HMR/cache.
+  if (prefs.themeStyle === "fantasy") {
+    root.style.setProperty(
+      "--fantasy-bg",
+      'url("/theme/fantasy-bg.png")',
+    );
+    root.style.setProperty(
+      "--fantasy-frame-glass",
+      'url("/theme/fantasy-frame-glass.png")',
+    );
+    root.style.setProperty(
+      "--fantasy-frame-parchment",
+      'url("/theme/fantasy-frame-parchment.png")',
+    );
+    root.style.setProperty("--fantasy-btn", 'url("/theme/fantasy-btn.png")');
+  } else {
+    root.style.removeProperty("--fantasy-bg");
+    root.style.removeProperty("--fantasy-frame-glass");
+    root.style.removeProperty("--fantasy-frame-parchment");
+    root.style.removeProperty("--fantasy-btn");
+    root.style.removeProperty("--fantasy-frame-crystal");
+  }
+
+  if (prefs.themeStyle === "tech") {
+    root.style.setProperty("--tech-btn", 'url("/theme/tech-btn.png")');
+  } else {
+    root.style.removeProperty("--tech-btn");
+  }
+
+  if (prefs.themeStyle === "skeuo") {
+    root.style.setProperty("--skeuo-bg", 'url("/theme/skeuo-bg.png")');
+    root.style.setProperty("--skeuo-card", 'url("/theme/skeuo-card.png")');
+    root.style.setProperty(
+      "--skeuo-parchment",
+      'url("/theme/skeuo-parchment.png")',
+    );
+    root.style.setProperty("--skeuo-btn", 'url("/theme/skeuo-btn.png")');
+  } else {
+    root.style.removeProperty("--skeuo-bg");
+    root.style.removeProperty("--skeuo-card");
+    root.style.removeProperty("--skeuo-parchment");
+    root.style.removeProperty("--skeuo-btn");
+  }
+
   applyThemeFx(prefs.themeStyle);
   installCopyGuard();
   setCopyAllowed(prefs.allowCopy !== false);

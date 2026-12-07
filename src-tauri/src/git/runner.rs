@@ -1,17 +1,37 @@
 use super::types::{GitError, GitInfo, GitProgressEvent, GitTerminalEvent};
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
-static GIT_LOCK: Mutex<()> = Mutex::new(());
+static GIT_LOCKS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 /// Nested quiet scopes suppress terminal spam for read-only git queries.
 static QUIET_DEPTH: AtomicUsize = AtomicUsize::new(0);
+
+fn repo_lock_key(repo: &Path) -> String {
+    let canonical = repo
+        .canonicalize()
+        .unwrap_or_else(|_| repo.to_path_buf());
+    canonical.to_string_lossy().to_lowercase()
+}
+
+fn lock_for_repo(repo: &Path) -> Arc<Mutex<()>> {
+    let key = repo_lock_key(repo);
+    let map = GIT_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = map
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .entry(key)
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
 
 #[derive(Debug, Clone)]
 pub struct GitBinary {
@@ -172,20 +192,30 @@ pub fn ensure_git() -> Result<GitBinary, GitError> {
     if let Ok(git) = resolve_git() {
         return Ok(git);
     }
-    emit_terminal("info", "未检测到 Git，正在安装完整版 Git for Windows…");
-    install_full_git()?;
-    // Installer updates PATH for new shells; also check standard locations.
-    if let Ok(git) = resolve_git() {
-        emit_terminal(
-            "info",
-            &format!("Git 安装完成：{} ({})", git.version, git.path.display()),
-        );
-        return Ok(git);
+    #[cfg(windows)]
+    {
+        emit_terminal("info", "未检测到 Git，正在安装完整版 Git for Windows…");
+        install_full_git()?;
+        // Installer updates PATH for new shells; also check standard locations.
+        if let Ok(git) = resolve_git() {
+            emit_terminal(
+                "info",
+                &format!("Git 安装完成：{} ({})", git.version, git.path.display()),
+            );
+            return Ok(git);
+        }
+        return Err(GitError::InvalidInput(
+            "Git 安装结束，但还找不到 git.exe。请关闭软件后重新打开，或手动安装 Git for Windows。"
+                .to_string(),
+        ));
     }
-    Err(GitError::InvalidInput(
-        "Git 安装结束，但还找不到 git.exe。请关闭软件后重新打开，或手动安装 Git for Windows。"
-            .to_string(),
-    ))
+    #[cfg(not(windows))]
+    {
+        Err(GitError::InvalidInput(
+            "未检测到 Git。请先安装（例如：sudo apt install git），然后重新打开青枝。"
+                .to_string(),
+        ))
+    }
 }
 
 fn git_binary(path: PathBuf) -> Result<GitBinary, GitError> {
@@ -260,7 +290,8 @@ pub fn run_git_with_env(
     if !repo.exists() {
         return Err(GitError::InvalidPath(repo.display().to_string()));
     }
-    let _guard = GIT_LOCK
+    let repo_lock = lock_for_repo(repo);
+    let _guard = repo_lock
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     run_git_timeout_locked_env(git, repo, args, timeout_secs, env)
@@ -277,7 +308,8 @@ pub fn run_git_timeout_nonblocking(
     if !repo.exists() {
         return Err(GitError::InvalidPath(repo.display().to_string()));
     }
-    let Ok(_guard) = GIT_LOCK.try_lock() else {
+    let repo_lock = lock_for_repo(repo);
+    let Ok(_guard) = repo_lock.try_lock() else {
         return Ok(None);
     };
     Ok(Some(run_git_timeout_locked(git, repo, args, timeout_secs)?))
@@ -293,7 +325,8 @@ pub fn run_git_timeout(
         return Err(GitError::InvalidPath(repo.display().to_string()));
     }
 
-    let _guard = GIT_LOCK
+    let repo_lock = lock_for_repo(repo);
+    let _guard = repo_lock
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     run_git_timeout_locked(git, repo, args, timeout_secs)
@@ -425,19 +458,28 @@ pub fn run_shell(git: &GitBinary, repo: &Path, line: &str) -> Result<String, Git
         return Err(GitError::InvalidPath(repo.display().to_string()));
     }
 
-    let _guard = GIT_LOCK
+    let repo_lock = lock_for_repo(repo);
+    let _guard = repo_lock
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-    let mut command = Command::new("cmd");
-    command
-        .current_dir(repo)
-        .arg("/c")
-        .arg(line)
-        .env("GIT_TERMINAL_PROMPT", "0");
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = Command::new("cmd");
+        command.current_dir(repo).arg("/c").arg(line);
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut command = Command::new("sh");
+        command.current_dir(repo).arg("-c").arg(line);
+        command
+    };
+    command.env("GIT_TERMINAL_PROMPT", "0");
     if let Some(parent) = git.path.parent() {
         let path = std::env::var("PATH").unwrap_or_default();
-        command.env("PATH", format!("{};{}", parent.display(), path));
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        command.env("PATH", format!("{}{sep}{path}", parent.display()));
     }
     if let Some(proxy) = local_proxy() {
         command
@@ -449,8 +491,9 @@ pub fn run_shell(git: &GitBinary, repo: &Path, line: &str) -> Result<String, Git
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     crate::process_win::hide_console(&mut command);
 
+    let shell_label = if cfg!(windows) { "cmd.exe" } else { "sh" };
     let mut child = command.spawn().map_err(|e| GitError::Io {
-        path: "cmd.exe".to_string(),
+        path: shell_label.to_string(),
         message: e.to_string(),
     })?;
     let mut stdout_pipe = child.stdout.take();
@@ -483,7 +526,7 @@ pub fn run_shell(git: &GitBinary, repo: &Path, line: &str) -> Result<String, Git
             Ok(None) => std::thread::sleep(Duration::from_millis(200)),
             Err(e) => {
                 return Err(GitError::Io {
-                    path: "cmd.exe".to_string(),
+                    path: shell_label.to_string(),
                     message: e.to_string(),
                 });
             }
@@ -525,6 +568,7 @@ fn format_command(repo: &Path, args: &[&str]) -> String {
     format!("{}    # cwd: {}", parts.join(" "), repo.display())
 }
 
+#[cfg(windows)]
 fn install_full_git() -> Result<(), GitError> {
     if try_winget_install_git() {
         return Ok(());
@@ -603,6 +647,7 @@ fn install_full_git() -> Result<(), GitError> {
     }
 }
 
+#[cfg(windows)]
 fn try_winget_install_git() -> bool {
     let Some(winget) = find_winget() else {
         emit_terminal("info", "未找到 winget，改为下载官方安装包…");
@@ -643,6 +688,7 @@ fn try_winget_install_git() -> bool {
     }
 }
 
+#[cfg(windows)]
 fn find_winget() -> Option<PathBuf> {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let candidate = PathBuf::from(local)
@@ -670,13 +716,15 @@ fn find_winget() -> Option<PathBuf> {
     }
 }
 
+#[cfg(windows)]
 fn download_dir() -> Result<PathBuf, GitError> {
-    let local = std::env::var("LOCALAPPDATA").map_err(|_| {
-        GitError::InvalidInput("找不到本机数据目录，无法下载 Git".to_string())
-    })?;
-    Ok(PathBuf::from(local).join("qingzhi").join("downloads"))
+    let dir = crate::paths::qingzhi_data_dir()
+        .map_err(GitError::InvalidInput)?
+        .join("downloads");
+    Ok(dir)
 }
 
+#[cfg(windows)]
 fn download_file(url: &str, destination: &Path) -> Result<(), String> {
     let proxy = local_proxy();
     if let Some(proxy) = proxy.as_deref() {
@@ -694,6 +742,7 @@ fn download_file(url: &str, destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn download_with_curl(url: &str, destination: &Path, proxy: Option<&str>) -> Result<(), String> {
     let mut cmd = Command::new("curl.exe");
     cmd.args([
@@ -723,6 +772,7 @@ fn download_with_curl(url: &str, destination: &Path, proxy: Option<&str>) -> Res
     }
 }
 
+#[cfg(windows)]
 fn download_with_powershell(
     url: &str,
     destination: &Path,

@@ -2,7 +2,7 @@
 name = "qingzhi"
 version = "1.6.9"
 description = "青枝 — 本地 Git 桌面工具"
-authors = ["you"]
+authors = ["理智护发"]
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -28,6 +28,7 @@ ureq = { version = "2.12", default-features = true, features = ["json"] }
 crypto_box = { version = "0.9", features = ["seal", "std"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 base64 = "0.22"
+keyring = "3"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

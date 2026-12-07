@@ -858,8 +858,15 @@ pub fn rebase_interactive(
         std::process::id(),
         stamp
     ));
+    #[cfg(windows)]
     let editor_script = std::env::temp_dir().join(format!(
         "qingzhi-rebase-editor-{}-{}.cmd",
+        std::process::id(),
+        stamp
+    ));
+    #[cfg(not(windows))]
+    let editor_script = std::env::temp_dir().join(format!(
+        "qingzhi-rebase-editor-{}-{}.sh",
         std::process::id(),
         stamp
     ));
@@ -867,17 +874,43 @@ pub fn rebase_interactive(
         path: planned.display().to_string(),
         message: e.to_string(),
     })?;
-    // Windows: overwrite Git's todo path with our planned file.
-    let script = format!(
-        "@echo off\r\ncopy /Y \"{}\" \"%~1\" >nul\r\nexit /B %ERRORLEVEL%\r\n",
-        planned.display()
-    );
-    std::fs::write(&editor_script, script.as_bytes()).map_err(|e| GitError::Io {
-        path: editor_script.display().to_string(),
-        message: e.to_string(),
-    })?;
+    #[cfg(windows)]
+    {
+        // Overwrite Git's todo path with our planned file.
+        let script = format!(
+            "@echo off\r\ncopy /Y \"{}\" \"%~1\" >nul\r\nexit /B %ERRORLEVEL%\r\n",
+            planned.display()
+        );
+        std::fs::write(&editor_script, script.as_bytes()).map_err(|e| GitError::Io {
+            path: editor_script.display().to_string(),
+            message: e.to_string(),
+        })?;
+    }
+    #[cfg(not(windows))]
+    {
+        let script = format!("#!/bin/sh\ncp '{}' \"$1\"\n", planned.display());
+        std::fs::write(&editor_script, script.as_bytes()).map_err(|e| GitError::Io {
+            path: editor_script.display().to_string(),
+            message: e.to_string(),
+        })?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&editor_script)
+                .map_err(|e| GitError::Io {
+                    path: editor_script.display().to_string(),
+                    message: e.to_string(),
+                })?
+                .permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&editor_script, perms).map_err(|e| GitError::Io {
+                path: editor_script.display().to_string(),
+                message: e.to_string(),
+            })?;
+        }
+    }
 
-    // Prefer Git-for-Windows `true.exe` next to git; fall back to cmd exit 0.
+    #[cfg(windows)]
     let true_editor = git
         .path
         .parent()
@@ -886,6 +919,8 @@ pub fn rebase_interactive(
         .filter(|p| p.is_file())
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "cmd /C exit 0".to_string());
+    #[cfg(not(windows))]
+    let true_editor = "true".to_string();
 
     let seq_editor = editor_script.display().to_string();
     let result = run_git_with_env(

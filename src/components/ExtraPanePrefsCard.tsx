@@ -209,19 +209,17 @@ export function ExtraPanePrefsCard(props: Props) {
   return (
     <div className="settings-card extra-pane-prefs-card">
       <div className="extra-pane-prefs-head">
-        <h4>右侧页签</h4>
+        <h4>{i18n(loc, "layout.tabsTitle")}</h4>
         <button
           type="button"
           className="extra-pane-prefs-reset"
-          title="恢复为概览、终端、历史"
+          title={i18n(loc, "layout.resetTitle")}
           onClick={() => props.onChange(defaultExtraPanePrefs())}
         >
-          重置
+          {i18n(loc, "layout.reset")}
         </button>
       </div>
-      <p className="muted small">
-        控制右侧栏显示哪些页签；排在最上方的已启用页签即为默认页。终端为必需页签不可关闭，未勾选的会自动排到最后。
-      </p>
+      <p className="muted small">{i18n(loc, "layout.tabsHint")}</p>
       <ul
         ref={listRef}
         className={`extra-pane-pref-list${sorting ? " is-sorting" : ""}`}
@@ -257,7 +255,7 @@ export function ExtraPanePrefsCard(props: Props) {
             >
               <label
                 className={`extra-pane-pref-row${on ? " is-on" : ""}`}
-                title={required ? "终端为必需页签，无法关闭" : undefined}
+                title={required ? i18n(loc, "layout.terminalRequired") : undefined}
               >
                 <input
                   type="checkbox"
@@ -291,14 +289,16 @@ export function ExtraPanePrefsCard(props: Props) {
                   {i18n(loc, PANE_I18N_KEY[id])}
                 </span>
                 {isDefault ? (
-                  <span className="extra-pane-pref-default-tag">默认</span>
+                  <span className="extra-pane-pref-default-tag">
+                    {i18n(loc, "layout.default")}
+                  </span>
                 ) : null}
               </label>
               <button
                 type="button"
                 className="extra-pane-pref-handle"
-                title="按住拖动排序"
-                aria-label="按住拖动排序"
+                title={i18n(loc, "layout.drag")}
+                aria-label={i18n(loc, "layout.drag")}
                 onPointerDown={(e) => startDrag(id, e)}
               >
                 <span className="extra-pane-pref-handle-dots" aria-hidden>

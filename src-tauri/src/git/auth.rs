@@ -270,17 +270,15 @@ fn new_account_id() -> String {
 }
 
 fn auth_store_path() -> Result<PathBuf, GitError> {
-    let local = std::env::var("LOCALAPPDATA").map_err(|_| {
-        GitError::InvalidInput("找不到本机数据目录".to_string())
-    })?;
-    Ok(PathBuf::from(local).join("qingzhi").join("auth.json"))
+    let dir = crate::paths::qingzhi_data_dir()
+        .map_err(GitError::InvalidInput)?;
+    Ok(dir.join("auth.json"))
 }
 
 fn legacy_github_path() -> Result<PathBuf, GitError> {
-    let local = std::env::var("LOCALAPPDATA").map_err(|_| {
-        GitError::InvalidInput("找不到本机数据目录".to_string())
-    })?;
-    Ok(PathBuf::from(local).join("qingzhi").join("github.json"))
+    let dir = crate::paths::qingzhi_data_dir()
+        .map_err(GitError::InvalidInput)?;
+    Ok(dir.join("github.json"))
 }
 
 fn migrate_provider(slot: &mut ProviderStore) {
@@ -320,6 +318,109 @@ fn migrate_provider(slot: &mut ProviderStore) {
 fn normalize_store(store: &mut AuthStore) {
     migrate_provider(&mut store.github);
     migrate_provider(&mut store.gitee);
+}
+
+fn hydrate_provider_secrets(provider: Provider, slot: &mut ProviderStore) {
+    let pname = provider.as_str();
+    if slot.client_secret.trim().is_empty() {
+        if let Some(secret) =
+            crate::secret_store::get_secret(&crate::secret_store::client_secret_key(pname))
+        {
+            slot.client_secret = secret;
+        }
+    }
+    for acc in &mut slot.accounts {
+        if acc.id.trim().is_empty() {
+            continue;
+        }
+        if acc.token.trim().is_empty() {
+            if let Some(token) = crate::secret_store::get_secret(
+                &crate::secret_store::account_token_key(pname, &acc.id),
+            ) {
+                acc.token = token;
+            }
+        }
+        if acc.refresh_token.trim().is_empty() {
+            if let Some(refresh) = crate::secret_store::get_secret(
+                &crate::secret_store::account_refresh_key(pname, &acc.id),
+            ) {
+                acc.refresh_token = refresh;
+            }
+        }
+    }
+}
+
+fn hydrate_secrets_from_keyring(store: &mut AuthStore) {
+    hydrate_provider_secrets(Provider::Github, &mut store.github);
+    hydrate_provider_secrets(Provider::Gitee, &mut store.gitee);
+}
+
+fn sync_provider_secrets(provider: Provider, slot: &ProviderStore) -> bool {
+    let pname = provider.as_str();
+    let mut ok = true;
+    if let Err(err) = crate::secret_store::set_secret(
+        &crate::secret_store::client_secret_key(pname),
+        slot.client_secret.trim(),
+    ) {
+        emit_terminal("err", &format!("钥匙串写入失败（{pname} client_secret）：{err}"));
+        ok = false;
+    }
+    for acc in &slot.accounts {
+        if acc.id.trim().is_empty() {
+            continue;
+        }
+        if let Err(err) = crate::secret_store::set_secret(
+            &crate::secret_store::account_token_key(pname, &acc.id),
+            acc.token.trim(),
+        ) {
+            emit_terminal(
+                "err",
+                &format!("钥匙串写入失败（{pname}/{} token）：{err}", acc.id),
+            );
+            ok = false;
+        }
+        if let Err(err) = crate::secret_store::set_secret(
+            &crate::secret_store::account_refresh_key(pname, &acc.id),
+            acc.refresh_token.trim(),
+        ) {
+            emit_terminal(
+                "err",
+                &format!("钥匙串写入失败（{pname}/{} refresh）：{err}", acc.id),
+            );
+            ok = false;
+        }
+    }
+    ok
+}
+
+fn sync_secrets_to_keyring(store: &AuthStore) -> bool {
+    let a = sync_provider_secrets(Provider::Github, &store.github);
+    let b = sync_provider_secrets(Provider::Gitee, &store.gitee);
+    a && b
+}
+
+fn redact_for_disk(store: &AuthStore) -> AuthStore {
+    let mut disk = store.clone();
+    for slot in [&mut disk.github, &mut disk.gitee] {
+        slot.client_secret.clear();
+        slot.token.clear();
+        for acc in &mut slot.accounts {
+            acc.token.clear();
+            acc.refresh_token.clear();
+        }
+    }
+    disk
+}
+
+fn delete_account_secrets(provider: Provider, account_id: &str) {
+    let pname = provider.as_str();
+    let id = account_id.trim();
+    if id.is_empty() {
+        return;
+    }
+    let _ = crate::secret_store::delete_secret(&crate::secret_store::account_token_key(pname, id));
+    let _ =
+        crate::secret_store::delete_secret(&crate::secret_store::account_refresh_key(pname, id));
 }
 
 fn load_store() -> Result<AuthStore, GitError> {
@@ -375,6 +476,9 @@ fn load_store() -> Result<AuthStore, GitError> {
         }
     };
     normalize_store(&mut store);
+    hydrate_secrets_from_keyring(&mut store);
+    // Keep legacy mirror fields in sync after keyring hydrate.
+    normalize_store(&mut store);
     Ok(store)
 }
 
@@ -386,12 +490,27 @@ fn save_store(store: &AuthStore) -> Result<(), GitError> {
             message: e.to_string(),
         })?;
     }
-    let text = serde_json::to_string_pretty(store)
+    let keyring_ok = sync_secrets_to_keyring(store);
+    let to_write = if keyring_ok {
+        redact_for_disk(store)
+    } else {
+        static WARNED: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            emit_terminal(
+                "info",
+                "系统钥匙串不可用，登录凭据仍保存在本地 auth.json（已限制文件权限）。",
+            );
+        }
+        store.clone()
+    };
+    let text = serde_json::to_string_pretty(&to_write)
         .map_err(|e| GitError::InvalidInput(e.to_string()))?;
     std::fs::write(&path, text).map_err(|e| GitError::Io {
         path: path.display().to_string(),
         message: e.to_string(),
     })?;
+    crate::paths::restrict_secret_file(&path);
     Ok(())
 }
 
@@ -655,15 +774,6 @@ fn approve_credential(provider: Provider, login: &str, token: &str) -> Result<()
     )
 }
 
-fn reject_credential(provider: Provider, login: &str) -> Result<(), GitError> {
-    let git = ensure_git()?;
-    run_credential(
-        &git,
-        "reject",
-        &credential_payload(provider.host(), login, None),
-    )
-}
-
 /// Best-effort clear of system credentials. Must not hang the logout UI.
 fn clear_system_credentials(provider: Provider, login: &str) {
     let login = login.trim();
@@ -818,13 +928,14 @@ fn try_refresh_access_token(
 }
 
 fn remove_account_tokens(
-    _provider: Provider,
+    provider: Provider,
     slot: &mut ProviderStore,
     account_id: &str,
 ) -> Option<String> {
     if let Some(pos) = slot.accounts.iter().position(|a| a.id == account_id) {
         let login = slot.accounts[pos].login.clone();
         slot.accounts.remove(pos);
+        delete_account_secrets(provider, account_id);
         if slot.active_id == account_id {
             slot.active_id = slot
                 .accounts
@@ -1845,6 +1956,7 @@ pub fn auth_logout(provider_raw: &str) -> Result<ProviderStatus, GitError> {
         let slot = provider_slot_mut(&mut store, provider);
         // Always clear every saved account for this provider so「退出」真正退出。
         for acc in slot.accounts.drain(..) {
+            delete_account_secrets(provider, &acc.id);
             if !acc.login.trim().is_empty() {
                 logins_to_clear.push(acc.login);
             }

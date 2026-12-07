@@ -26,7 +26,9 @@ function timingKindFromLabel(label?: string): TimingKind | null {
   return null;
 }
 
+/** Local ops unlock sooner; network ops must outlast backend clone (300s) / push (180s). */
 const ACTION_WATCHDOG_MS = 90_000;
+const NETWORK_WATCHDOG_MS = 310_000;
 
 function yieldToUi(): Promise<void> {
   return new Promise((resolve) => {
@@ -111,6 +113,7 @@ export function useRepoActions(opts: {
         setSyncProgress(null);
       }
       let timedOut = false;
+      const watchdogMs = network ? NETWORK_WATCHDOG_MS : ACTION_WATCHDOG_MS;
       const watchdog = window.setTimeout(() => {
         if (!busyRef.current) return;
         timedOut = true;
@@ -122,7 +125,7 @@ export function useRepoActions(opts: {
         setError(
           "操作时间过长，界面已恢复可操作。后台命令可能仍在运行，请查看终端；必要时点「刷新」。",
         );
-      }, ACTION_WATCHDOG_MS);
+      }, watchdogMs);
       try {
         await yieldToUi();
         let result: unknown;

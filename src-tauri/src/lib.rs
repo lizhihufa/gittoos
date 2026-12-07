@@ -1,5 +1,7 @@
 mod git;
+mod paths;
 mod permissions;
+mod secret_store;
 mod platform_stats;
 mod process_win;
 mod update;
@@ -1227,10 +1229,12 @@ async fn unstage_files(
 
 #[tauri::command]
 async fn discard_files(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     paths: Vec<String>,
 ) -> Result<(), String> {
+    permissions::require(&app, "destructive")?;
     let repo = repo_path(&path)?;
     with_git_async(&state, move |git| discard_paths(git, &repo, &paths)).await
 }
@@ -1329,21 +1333,27 @@ async fn undo_commit(
 
 #[tauri::command]
 async fn reset_commit(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     hash: String,
     mode: String,
 ) -> Result<String, String> {
+    if mode.trim().eq_ignore_ascii_case("hard") {
+        permissions::require(&app, "destructive")?;
+    }
     let repo = repo_path(&path)?;
     with_git_async(&state, move |git| reset_to_commit(git, &repo, &hash, &mode)).await
 }
 
 #[tauri::command]
 async fn remote_branch_delete(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     name: String,
 ) -> Result<String, String> {
+    permissions::require(&app, "push")?;
     let repo = repo_path(&path)?;
     with_git_async(&state, move |git| delete_remote_branch(git, &repo, &name)).await
 }
@@ -2031,10 +2041,12 @@ async fn tag_delete_remote(
 
 #[tauri::command]
 async fn run_command(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     command: String,
 ) -> Result<String, String> {
+    permissions::require(&app, "terminal")?;
     let repo = repo_path(&path)?;
     with_git_async(&state, move |git| run_shell(git, &repo, &command)).await
 }

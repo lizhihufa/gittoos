@@ -6,7 +6,9 @@ export type FeaturePermKey =
   | "publishRemote"
   | "release"
   | "wiki"
-  | "mirror";
+  | "mirror"
+  | "destructive"
+  | "terminal";
 
 export type FeaturePermissions = Record<FeaturePermKey, boolean>;
 
@@ -17,6 +19,8 @@ export const FEATURE_PERM_KEYS: FeaturePermKey[] = [
   "release",
   "wiki",
   "mirror",
+  "destructive",
+  "terminal",
 ];
 
 export const DEFAULT_FEATURE_PERMISSIONS: FeaturePermissions = {
@@ -26,6 +30,8 @@ export const DEFAULT_FEATURE_PERMISSIONS: FeaturePermissions = {
   release: true,
   wiki: true,
   mirror: true,
+  destructive: true,
+  terminal: true,
 };
 
 export const FEATURE_PERM_META: Record<
@@ -67,6 +73,18 @@ export const FEATURE_PERM_META: Record<
     descZh: "安装 / 删除 Actions 镜像，以及镜像推送",
     titleEn: "Mirror sync",
     descEn: "Install / remove Actions mirror and mirror pushes",
+  },
+  destructive: {
+    titleZh: "破坏性操作",
+    descZh: "丢弃改动、硬重置等可能丢失本地工作的操作",
+    titleEn: "Destructive actions",
+    descEn: "Discard changes, hard reset, and other data-loss operations",
+  },
+  terminal: {
+    titleZh: "内置终端",
+    descZh: "在仓库目录执行任意本机命令（风险较高）",
+    titleEn: "Built-in terminal",
+    descEn: "Run arbitrary local commands in the repo directory",
   },
 };
 

@@ -7,6 +7,7 @@ import {
   parseUnifiedDiff,
   type DiffHunk,
 } from "../hunks";
+import { t as i18n } from "../i18n";
 import { DiffLines } from "./DiffLines";
 
 export type DiffViewMode = "unified" | "split";
@@ -32,6 +33,7 @@ interface Props {
     patch: string,
   ) => void | boolean | Promise<void | boolean>;
   onBlame?: () => void;
+  locale?: string;
 }
 
 export function DiffView({
@@ -47,7 +49,9 @@ export function DiffView({
   onApplyHunk,
   onDiscardHunk,
   onBlame,
+  locale = "zh-CN",
 }: Props) {
+  const loc = locale || "zh-CN";
   const parsed = useMemo(
     () => (allowHunks && text.trim() ? parseUnifiedDiff(text) : null),
     [allowHunks, text],
@@ -67,11 +71,11 @@ export function DiffView({
   if (!path) {
     return (
       <div className="panel empty">
-        <p>选择左侧一个文件查看差异</p>
+        <p>{i18n(loc, "diff.pickFile")}</p>
         <p className="muted small">
           {hasChanges
-            ? "可暂存、取消暂存或放弃改动；选中文件后这里显示具体改动。未暂存改动可按块或按行操作。"
-            : "当前没有未提交改动。修改项目文件后点「刷新」，或直接在资源管理器里保存后再回来。"}
+            ? i18n(loc, "diff.pickFileHint")
+            : i18n(loc, "diff.noChanges")}
         </p>
       </div>
     );
@@ -142,8 +146,8 @@ export function DiffView({
         <strong>{path}</strong>
         <span className="row-actions">
           <span className="muted">
-            {staged ? "已暂存" : "未暂存"}
-            {parsed && onApplyHunk && !splitMode ? " · 可按块/按行操作" : ""}
+            {staged ? i18n(loc, "diff.staged") : i18n(loc, "diff.unstaged")}
+            {parsed && onApplyHunk && !splitMode ? i18n(loc, "diff.hunkHint") : ""}
           </span>
           {onViewMode ? (
             <span className="diff-view-toggle" role="group" aria-label="Diff layout">
@@ -157,7 +161,7 @@ export function DiffView({
                 disabled={busy}
                 onClick={() => onViewMode("unified")}
               >
-                统一
+                {i18n(loc, "diff.unified")}
               </button>
               <button
                 type="button"
@@ -169,7 +173,7 @@ export function DiffView({
                 disabled={busy}
                 onClick={() => onViewMode("split")}
               >
-                并排
+                {i18n(loc, "diff.split")}
               </button>
             </span>
           ) : null}
@@ -178,20 +182,20 @@ export function DiffView({
               type="button"
               className="pane-btn pane-btn--sm"
               disabled={busy}
-              title="查看各行最后修改的提交"
+              title={i18n(loc, "diff.blameTitle")}
               onClick={onBlame}
             >
-              追溯
+              {i18n(loc, "diff.blame")}
             </button>
           )}
         </span>
       </div>
       {loading ? (
-        <p className="muted pad">加载中…</p>
+        <p className="muted pad">{i18n(loc, "diff.loading")}</p>
       ) : parsed && onApplyHunk && !splitMode ? (
         <div className="hunk-list">
           <p className="muted small hunk-hint">
-            点击 +/- 行可选中；Shift+点击连选。选中后可只操作这些行。
+            {i18n(loc, "diff.selectHint")}
           </p>
           {parsed.hunks.map((hunk, hunkIndex) => {
             const sel = selected[hunkIndex];
@@ -212,20 +216,20 @@ export function DiffView({
                           }
                         >
                           {staged
-                            ? `取消所选 (${selCount})`
-                            : `暂存所选 (${selCount})`}
+                            ? i18n(loc, "diff.unstageSel").replace("{n}", String(selCount))
+                            : i18n(loc, "diff.stageSel").replace("{n}", String(selCount))}
                         </button>
                         {!staged && onDiscardHunk && (
                           <button
                             type="button"
                             className="danger"
                             disabled={busy}
-                            title="从工作区丢弃所选行"
+                            title={i18n(loc, "diff.discardSelTitle")}
                             onClick={() =>
                               void applyPartial(hunkIndex, hunk, "discard")
                             }
                           >
-                            放弃所选
+                            {i18n(loc, "diff.discardSel")}
                           </button>
                         )}
                         <button
@@ -234,7 +238,7 @@ export function DiffView({
                           disabled={busy}
                           onClick={() => clearHunkSelection(hunkIndex)}
                         >
-                          清除选择
+                          {i18n(loc, "diff.clearSel")}
                         </button>
                       </>
                     ) : (
@@ -250,21 +254,21 @@ export function DiffView({
                             )
                           }
                         >
-                          {staged ? "取消此块" : "暂存此块"}
+                          {staged ? i18n(loc, "diff.unstageHunk") : i18n(loc, "diff.stageHunk")}
                         </button>
                         {!staged && onDiscardHunk && (
                           <button
                             type="button"
                             className="danger"
                             disabled={busy}
-                            title="从工作区丢弃此块改动"
+                            title={i18n(loc, "diff.discardHunkTitle")}
                             onClick={() =>
                               void onDiscardHunk(
                                 buildHunkPatch(parsed.preamble, hunk),
                               )
                             }
                           >
-                            放弃此块
+                            {i18n(loc, "diff.discardHunk")}
                           </button>
                         )}
                       </>
@@ -296,7 +300,7 @@ export function DiffView({
                         type="button"
                         className={`diff-line-btn ${cls}`}
                         disabled={busy}
-                        title="点击选中/取消；Shift+点击连选"
+                        title={i18n(loc, "diff.lineTitle")}
                         onClick={(e) =>
                           toggleLine(hunkIndex, lineIndex, e.shiftKey)
                         }
@@ -311,11 +315,11 @@ export function DiffView({
           })}
         </div>
       ) : parsed && splitMode ? (
-        <SplitDiffBody text={text} hunks={parsed.hunks} />
+        <SplitDiffBody locale={loc} text={text} hunks={parsed.hunks} />
       ) : (
         <DiffLines
           text={text}
-          empty="无文本差异（可能是二进制、新建或仅模式变更）"
+          empty={i18n(loc, "diff.emptyBinary")}
         />
       )}
     </div>
@@ -323,9 +327,11 @@ export function DiffView({
 }
 
 function SplitDiffBody({
+  locale,
   text,
   hunks,
 }: {
+  locale: string;
   text: string;
   hunks: DiffHunk[];
 }) {
@@ -347,7 +353,7 @@ function SplitDiffBody({
   }
 
   if (!text.trim() && hunks.length === 0) {
-    return <p className="muted pad">无内容</p>;
+    return <p className="muted pad">{i18n(locale, "diff.empty")}</p>;
   }
 
   return (

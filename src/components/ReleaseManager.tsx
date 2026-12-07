@@ -7,6 +7,7 @@ import { t as i18n } from "../i18n";
 import { failureLine } from "../statusMessage";
 import type { ReleaseItem } from "../types";
 import { LiveMarkdownEditor } from "./LiveMarkdownEditor";
+import { PlatformToggle } from "./PlatformToggle";
 
 export type ReleasePlatform = "github" | "gitee";
 
@@ -606,33 +607,18 @@ export function ReleaseManager(props: Props) {
         </div>
       ) : null}
 
-      <div
-        className="release-platform-toggle"
-        role="tablist"
-        aria-label="Release platform"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!isGitee}
-          className={`release-platform-btn${!isGitee ? " is-on" : ""}`}
-          onClick={() => props.onPlatform("github")}
+      <div className="overview-toolbar">
+        <PlatformToggle
+          role="tablist"
+          aria-label="Release platform"
+          value={props.platform}
           disabled={loading}
-        >
-          <span className="release-platform-dot is-github" aria-hidden />
-          GitHub
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={isGitee}
-          className={`release-platform-btn${isGitee ? " is-on" : ""}`}
-          onClick={() => props.onPlatform("gitee")}
-          disabled={loading}
-        >
-          <span className="release-platform-dot is-gitee" aria-hidden />
-          Gitee
-        </button>
+          onChange={props.onPlatform}
+          options={[
+            { id: "github", label: "GitHub" },
+            { id: "gitee", label: "Gitee" },
+          ]}
+        />
       </div>
 
       <div className="release-bar">

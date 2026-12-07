@@ -27,6 +27,7 @@ import {
 } from "./OverviewPane";
 import { Terminal } from "./Terminal";
 import { writeTextExempt } from "../copyGuard";
+import type { ThemeStyleId } from "../themeCatalog";
 import type { BranchInfo, RepoStatus } from "../types";
 
 type CommitMenuState = {
@@ -76,6 +77,7 @@ interface Props {
   overviewGiteeOwner?: string;
   overviewGiteeRepo?: string;
   overviewRepoPath?: string | null;
+  themeStyle?: ThemeStyleId;
   diffPath: string | null;
   diffStaged: boolean;
   diffText: string;
@@ -322,6 +324,7 @@ export function ExtraPane(props: Props) {
           branches={props.overviewBranches ?? []}
           repoPath={props.overviewRepoPath ?? null}
           locale={loc}
+          themeStyle={props.themeStyle}
           githubOwner={props.overviewGithubOwner ?? ""}
           githubRepo={props.overviewGithubRepo ?? ""}
           giteeOwner={props.overviewGiteeOwner ?? ""}
@@ -382,6 +385,7 @@ export function ExtraPane(props: Props) {
               </div>
             )}
             <DiffView
+              locale={loc}
               path={props.diffPath}
               staged={props.diffStaged}
               text={props.diffText}
@@ -407,17 +411,23 @@ export function ExtraPane(props: Props) {
         >
           <div className="history-list-pane">
             <div className="history-list-head">
-              <strong>{props.showReflog ? "操作记录" : "提交记录"}</strong>
+              <strong>{props.showReflog ? i18n(loc, "history.reflog") : i18n(loc, "history.title")}</strong>
               <span className="row-actions">
                 <span className="muted small">
                   {props.showReflog
-                    ? `${props.reflogEntries?.length ?? 0} 条`
-                    : `${filteredCommits.length}${
-                        commitSearch.trim() ||
-                        props.commits.length !== filteredCommits.length
-                          ? ` / ${props.commits.length}`
-                          : ""
-                      } 条`}
+                    ? i18n(loc, "history.count").replace(
+                        "{n}",
+                        String(props.reflogEntries?.length ?? 0),
+                      )
+                    : i18n(loc, "history.count").replace(
+                        "{n}",
+                        `${filteredCommits.length}${
+                          commitSearch.trim() ||
+                          props.commits.length !== filteredCommits.length
+                            ? ` / ${props.commits.length}`
+                            : ""
+                        }`,
+                      )}
                 </span>
                 {props.onToggleReflog && (
                   <button
@@ -426,7 +436,7 @@ export function ExtraPane(props: Props) {
                     disabled={props.busy}
                     onClick={props.onToggleReflog}
                   >
-                    {props.showReflog ? "提交历史" : "操作记录"}
+                    {props.showReflog ? i18n(loc, "history.commits") : i18n(loc, "history.reflog")}
                   </button>
                 )}
               </span>
@@ -434,7 +444,7 @@ export function ExtraPane(props: Props) {
             {props.showReflog ? (
               <ul className="record-list history-commit-list">
                 {(props.reflogEntries?.length ?? 0) === 0 && (
-                  <li className="history-empty muted">暂无操作记录。</li>
+                  <li className="history-empty muted">{i18n(loc, "history.emptyReflog")}</li>
                 )}
                 {(props.reflogEntries ?? []).map((entry) => (
                   <li key={`${entry.index}-${entry.hash}`} className="commit-row">
@@ -465,7 +475,7 @@ export function ExtraPane(props: Props) {
                           subject: entry.subject,
                         })}
                       >
-                        检出
+                        {i18n(loc, "history.checkoutShort")}
                       </button>
                       <button
                         type="button"
@@ -481,7 +491,7 @@ export function ExtraPane(props: Props) {
                           })
                         }
                       >
-                        重置
+                        {i18n(loc, "history.resetShort")}
                       </button>
                     </span>
                   </li>
@@ -491,14 +501,14 @@ export function ExtraPane(props: Props) {
               <>
             {props.historyScope ? (
               <div className="history-scope-bar">
-                <span className="muted small">文件历史：{props.historyScope}</span>
+                <span className="muted small">{i18n(loc, "history.fileHistory").replace("{path}", props.historyScope)}</span>
                 <button
                   type="button"
                   className="pane-btn pane-btn--sm"
                   disabled={props.busy}
                   onClick={props.onClearHistoryScope}
                 >
-                  显示全部
+                  {i18n(loc, "history.showAll")}
                 </button>
               </div>
             ) : null}
@@ -506,26 +516,37 @@ export function ExtraPane(props: Props) {
               <input
                 value={commitSearch}
                 onChange={(e) => setCommitSearch(e.target.value)}
-                placeholder="搜索提交（说明 / 哈希 / 作者）"
+                placeholder={i18n(loc, "history.searchPh")}
                 disabled={props.busy}
               />
             </div>
             <div className="history-compare-row">
-              <input
-                value={props.compareLeft}
-                onChange={(e) => props.onCompareLeft(e.target.value)}
-                placeholder="比较：左（如 main）"
-                disabled={props.busy}
-              />
-              <input
-                value={props.compareRight}
-                onChange={(e) => props.onCompareRight(e.target.value)}
-                placeholder="右（如 HEAD）"
-                disabled={props.busy}
-              />
+              <label className="history-compare-field is-left">
+                <span className="history-compare-label">{i18n(loc, "history.left")}</span>
+                <input
+                  value={props.compareLeft}
+                  onChange={(e) => props.onCompareLeft(e.target.value)}
+                  placeholder={i18n(loc, "history.compareLeftPh")}
+                  disabled={props.busy}
+                  aria-label={i18n(loc, "history.compareLeftAria")}
+                />
+              </label>
+              <span className="history-compare-vs" aria-hidden="true">
+                →
+              </span>
+              <label className="history-compare-field is-right">
+                <span className="history-compare-label">{i18n(loc, "history.right")}</span>
+                <input
+                  value={props.compareRight}
+                  onChange={(e) => props.onCompareRight(e.target.value)}
+                  placeholder={i18n(loc, "history.compareRightPh")}
+                  disabled={props.busy}
+                  aria-label={i18n(loc, "history.compareRightAria")}
+                />
+              </label>
               <button
                 type="button"
-                className="pane-btn pane-btn--sm"
+                className="pane-btn pane-btn--sm history-compare-run"
                 disabled={
                   props.busy ||
                   !props.compareLeft.trim() ||
@@ -533,22 +554,22 @@ export function ExtraPane(props: Props) {
                 }
                 onClick={props.onCompare}
               >
-                比较
+                {i18n(loc, "history.compare")}
               </button>
             </div>
             {props.compareResult ? (
               <DiffLines
                 className="diff patch history-compare-result"
                 text={props.compareResult}
-                empty="无差异"
+                empty={i18n(loc, "history.noDiff")}
               />
             ) : null}
             <ul className="record-list commit-graph-list history-commit-list history-timeline">
               {filteredCommits.length === 0 && (
                 <li className="history-empty muted">
                   {props.commits.length === 0
-                    ? "还没有提交。先在左侧暂存文件，填写说明后点「提交」。"
-                    : "没有匹配的提交。"}
+                    ? i18n(loc, "history.emptyCommits")
+                    : i18n(loc, "history.noMatch")}
                 </li>
               )}
               {graphRows.map((row) => {
@@ -572,7 +593,7 @@ export function ExtraPane(props: Props) {
                       className={`commit-main timeline-main${
                         selected ? " active" : ""
                       }`}
-                      title="左键查看改动 · 右键操作菜单"
+                      title={i18n(loc, "history.rowTitle")}
                       onClick={() => props.onSelectCommit(c.hash)}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -613,12 +634,12 @@ export function ExtraPane(props: Props) {
                       )}
                       <span
                         className="timeline-body timeline-body--oneline"
-                        title={`${c.subject || "(无说明)"}${
+                        title={`${c.subject || i18n(loc, "history.noSubject")}${
                           badges.length ? ` · ${badges.join(", ")}` : ""
                         } · ${c.hash}`}
                       >
                         <span className="subject commit-subject timeline-subject">
-                          {c.subject || "(无说明)"}
+                          {c.subject || i18n(loc, "history.noSubject")}
                         </span>
                         {c.date ? (
                           <span className="timeline-date muted small">
@@ -655,18 +676,18 @@ export function ExtraPane(props: Props) {
                     setCommitMenu(null);
                     void writeTextExempt(hash)
                       .then(() => {
-                        props.onNotice(`已复制哈希 ${hash.slice(0, 7)}`);
+                        props.onNotice(i18n(loc, "history.copiedHash").replace("{hash}", hash.slice(0, 7)));
                       })
                       .catch((err) => {
                         props.onError(
                           err instanceof Error
                             ? err.message
-                            : "复制哈希失败",
+                            : i18n(loc, "history.copyFail"),
                         );
                       });
                   }}
                 >
-                  复制哈希值
+                  {i18n(loc, "history.copyHash")}
                 </button>
                 <button
                   type="button"
@@ -677,7 +698,7 @@ export function ExtraPane(props: Props) {
                     setCommitMenu(null);
                   }}
                 >
-                  拣选到当前分支
+                  {i18n(loc, "history.cherryPick")}
                 </button>
                 <button
                   type="button"
@@ -688,7 +709,7 @@ export function ExtraPane(props: Props) {
                     setCommitMenu(null);
                   }}
                 >
-                  还原此提交
+                  {i18n(loc, "history.revert")}
                 </button>
                 <button
                   type="button"
@@ -699,7 +720,7 @@ export function ExtraPane(props: Props) {
                     setCommitMenu(null);
                   }}
                 >
-                  检出到此提交…
+                  {i18n(loc, "history.checkout")}
                 </button>
                 <div className="commit-ctx-sep" role="separator" />
                 <button
@@ -712,7 +733,7 @@ export function ExtraPane(props: Props) {
                     setCommitMenu(null);
                   }}
                 >
-                  重置到此提交…
+                  {i18n(loc, "history.reset")}
                 </button>
               </div>
             ) : null}
@@ -723,8 +744,8 @@ export function ExtraPane(props: Props) {
             className="history-splitter"
             role="separator"
             aria-orientation="vertical"
-            aria-label="拖动调整提交列表与改动内容宽度"
-            title="拖动调整宽度"
+            aria-label={i18n(loc, "history.resizeAria")}
+            title={i18n(loc, "history.resizeTitle")}
             onPointerDown={onHistorySplitPointerDown}
             onPointerMove={onHistorySplitPointerMove}
             onPointerUp={onHistorySplitPointerUp}
@@ -732,11 +753,11 @@ export function ExtraPane(props: Props) {
           />
           <div className="history-detail-pane">
             {props.patchLoading ? (
-              <div className="history-detail-empty muted">加载中…</div>
+              <div className="history-detail-empty muted">{i18n(loc, "history.loading")}</div>
             ) : props.selectedHash ? (
               <>
                 <div className="history-detail-head">
-                  <strong>改动内容</strong>
+                  <strong>{i18n(loc, "history.changes")}</strong>
                   <span className="hash commit-hash">
                     {props.selectedHash.slice(0, 7)}
                   </span>
@@ -744,14 +765,14 @@ export function ExtraPane(props: Props) {
                 <DiffLines
                   className="diff patch history-patch"
                   text={props.commitPatch}
-                  empty="该提交没有可显示的补丁内容"
+                  empty={i18n(loc, "history.emptyPatch")}
                 />
               </>
             ) : (
               <div className="history-detail-empty">
-                <strong>选择一条提交</strong>
+                <strong>{i18n(loc, "history.pick")}</strong>
                 <p className="muted small">
-                  左键打开改动；右键复制哈希 / 拣选 / 还原 / 检出 / 重置
+                  {i18n(loc, "history.pickHint")}
                 </p>
               </div>
             )}
@@ -764,7 +785,7 @@ export function ExtraPane(props: Props) {
             <input
               value={props.stashMessage}
               onChange={(e) => props.onStashMessage(e.target.value)}
-              placeholder="储藏说明，可留空"
+              placeholder={i18n(loc, "stash.msgPh")}
             />
             <button
               type="button"
@@ -772,7 +793,7 @@ export function ExtraPane(props: Props) {
               disabled={props.busy}
               onClick={props.onStash}
             >
-              储藏
+              {i18n(loc, "stash.do")}
             </button>
           </div>
           <label className="check stash-option">
@@ -782,31 +803,31 @@ export function ExtraPane(props: Props) {
               onChange={(e) => props.onStashIncludeUntracked(e.target.checked)}
               disabled={props.busy}
             />
-            同时储藏未跟踪的新文件
+            {i18n(loc, "stash.includeUntracked")}
           </label>
           {props.stashPreview ? (
             <div className="stash-preview">
               <div className="history-detail-head">
-                <strong>储藏内容</strong>
+                <strong>{i18n(loc, "stash.content")}</strong>
                 <button
                   type="button"
                   className="pane-btn pane-btn--sm"
                   onClick={props.onClearStashPreview}
                 >
-                  关闭
+                  {i18n(loc, "stash.close")}
                 </button>
               </div>
               <DiffLines
                 className="diff patch"
                 text={props.stashPreview}
-                empty="（空）"
+                empty={i18n(loc, "stash.emptyDiff")}
               />
             </div>
           ) : null}
           <ul className="record-list">
             {props.stashes.length === 0 && (
               <li className="muted pad">
-                没有储藏。有未完成的改动时，可先点「储藏」暂存现场。
+                {i18n(loc, "stash.empty")}
               </li>
             )}
             {props.stashes.map((stash) => (
@@ -818,25 +839,25 @@ export function ExtraPane(props: Props) {
                   <button
                     type="button"
                     disabled={props.busy}
-                    title="查看差异（不应用）"
+                    title={i18n(loc, "stash.viewTitle")}
                     onClick={() => props.onShowStash(stash.index)}
                   >
-                    查看
+                    {i18n(loc, "stash.view")}
                   </button>
                   <button
                     type="button"
                     disabled={props.busy}
-                    title="应用后仍保留储藏"
+                    title={i18n(loc, "stash.applyTitle")}
                     onClick={() => props.onApplyStash(stash.index)}
                   >
-                    应用
+                    {i18n(loc, "stash.apply")}
                   </button>
                   <button
                     type="button"
                     disabled={props.busy}
                     onClick={() => props.onPopStash(stash.index)}
                   >
-                    弹出
+                    {i18n(loc, "stash.pop")}
                   </button>
                   <button
                     type="button"
@@ -844,7 +865,7 @@ export function ExtraPane(props: Props) {
                     disabled={props.busy}
                     onClick={() => props.onDropStash(stash.index)}
                   >
-                    丢弃
+                    {i18n(loc, "stash.drop")}
                   </button>
                 </span>
               </li>
@@ -858,7 +879,7 @@ export function ExtraPane(props: Props) {
             <input
               value={props.tagName}
               onChange={(e) => props.onTagName(e.target.value)}
-              placeholder="新标签名"
+              placeholder={i18n(loc, "tags.namePh")}
             />
             <button
               type="button"
@@ -866,27 +887,27 @@ export function ExtraPane(props: Props) {
               disabled={props.busy || !props.tagName.trim()}
               onClick={props.onCreateTag}
             >
-              创建
+              {i18n(loc, "tags.create")}
             </button>
             <button
               type="button"
               disabled={props.busy || props.tags.length === 0}
               onClick={props.onPushAllTags}
-              title="推送全部标签到远程"
+              title={i18n(loc, "tags.pushAllTitle")}
             >
-              推送全部
+              {i18n(loc, "tags.pushAll")}
             </button>
           </div>
           <input
             className="tag-message-input"
             value={props.tagMessage}
             onChange={(e) => props.onTagMessage(e.target.value)}
-            placeholder="附注说明（可选；填写后创建附注标签）"
+            placeholder={i18n(loc, "tags.annotatePh")}
             disabled={props.busy}
           />
           <ul className="record-list">
             {props.tags.length === 0 && (
-              <li className="muted pad">还没有标签。</li>
+              <li className="muted pad">{i18n(loc, "tags.empty")}</li>
             )}
             {props.tags.map((tag) => (
               <li key={tag.name} className="stash-row">
@@ -900,7 +921,7 @@ export function ExtraPane(props: Props) {
                     disabled={props.busy}
                     onClick={() => props.onPushTag(tag.name)}
                   >
-                    推送
+                    {i18n(loc, "tags.push")}
                   </button>
                   <button
                     type="button"
@@ -908,16 +929,16 @@ export function ExtraPane(props: Props) {
                     disabled={props.busy}
                     onClick={() => props.onDeleteTag(tag.name)}
                   >
-                    删除
+                    {i18n(loc, "tags.delete")}
                   </button>
                   <button
                     type="button"
                     className="danger"
                     disabled={props.busy}
-                    title="删除远程同名标签"
+                    title={i18n(loc, "tags.deleteRemoteTitle")}
                     onClick={() => props.onDeleteRemoteTag(tag.name)}
                   >
-                    删远程
+                    {i18n(loc, "tags.deleteRemote")}
                   </button>
                 </span>
               </li>
@@ -932,6 +953,7 @@ export function ExtraPane(props: Props) {
           onRun={props.onRunCommand}
           busy={props.busy}
           embedded
+          locale={loc}
           wallpaperUrl={props.terminalWallpaperUrl}
           wallpaperKind={props.terminalWallpaperKind}
           wallpaperScrim={props.terminalWallpaperScrim}

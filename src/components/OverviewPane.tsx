@@ -10,11 +10,34 @@ import type {
   PlatformRepoStats,
   RepoStatus,
 } from "../types";
+import type { ThemeStyleId } from "../themeCatalog";
 import { buildChangeHeatTree, flattenHeat } from "../viz/changeHeat";
 import { buildContribCalendar } from "../viz/contribCalendar";
 import { loadTimings, type TimingSample } from "../viz/networkTiming";
+import {
+  FantasyStatCrystals,
+  ThemedActivityBars,
+  ThemedAuthorBars,
+  ThemedCalendar,
+  ThemedHeat,
+} from "./overview/ThemeCharts";
+import { PlatformToggle } from "./PlatformToggle";
 
 export type OverviewPlatform = "local" | "github" | "gitee";
+
+function themeCardClass(
+  skin: ThemeStyleId,
+  kind?: "parchment" | "crystal" | "glass",
+) {
+  if (skin !== "fantasy" && skin !== "skeuo") return "overview-chart-card";
+  if (kind === "parchment") {
+    return "overview-chart-card overview-chart-card--parchment";
+  }
+  if (kind === "crystal") {
+    return "overview-chart-card overview-chart-card--crystal";
+  }
+  return "overview-chart-card overview-chart-card--glass";
+}
 
 type Props = {
   status: RepoStatus | null;
@@ -22,6 +45,7 @@ type Props = {
   branches: BranchInfo[];
   repoPath?: string | null;
   locale?: string;
+  themeStyle?: ThemeStyleId;
   githubOwner: string;
   githubRepo: string;
   giteeOwner: string;
@@ -71,6 +95,7 @@ function runTone(status: string, conclusion: string): string {
 
 export function OverviewPane(props: Props) {
   const loc = props.locale || "zh-CN";
+  const skin = props.themeStyle ?? "qingzhi";
   const status = props.status;
   const changes = status?.changes ?? [];
   const staged = changes.filter((c) => c.staged).length;
@@ -247,28 +272,16 @@ export function OverviewPane(props: Props) {
   return (
     <div className="panel pad-block overview-pane">
       <div className="overview-toolbar">
-        <div className="release-platform-toggle" role="group" aria-label="Overview source">
-          {(
-            [
-              ["local", "overview.sourceLocal"],
-              ["github", "GitHub"],
-              ["gitee", "Gitee"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={
-                props.platform === id
-                  ? "pane-btn pane-btn--ghost is-on"
-                  : "pane-btn pane-btn--ghost"
-              }
-              onClick={() => props.onPlatform(id)}
-            >
-              {label.startsWith("overview.") ? i18n(loc, label) : label}
-            </button>
-          ))}
-        </div>
+        <PlatformToggle
+          value={props.platform}
+          aria-label="Overview source"
+          onChange={props.onPlatform}
+          options={[
+            { id: "local", label: i18n(loc, "overview.sourceLocal") },
+            { id: "github", label: "GitHub" },
+            { id: "gitee", label: "Gitee" },
+          ]}
+        />
         {props.platform !== "local" && platformTarget ? (
           <span className="muted small overview-repo-label">
             {platformTarget.owner && platformTarget.repo
@@ -281,7 +294,9 @@ export function OverviewPane(props: Props) {
       {props.platform === "local" ? (
         <>
           <div className="overview-grid">
-            <div className="overview-stat">
+            <div
+              className={`overview-stat${skin === "fantasy" || skin === "skeuo" ? " overview-stat--crystal" : ""}`}
+            >
               <span className="overview-stat-label">
                 {i18n(loc, "overview.branch")}
               </span>
@@ -296,8 +311,11 @@ export function OverviewPane(props: Props) {
                   String(props.branches.length),
                 )}
               </span>
+              {skin === "fantasy" ? <FantasyStatCrystals /> : null}
             </div>
-            <div className="overview-stat">
+            <div
+              className={`overview-stat${skin === "fantasy" || skin === "skeuo" ? " overview-stat--crystal" : ""}`}
+            >
               <span className="overview-stat-label">
                 {i18n(loc, "overview.sync")}
               </span>
@@ -309,8 +327,11 @@ export function OverviewPane(props: Props) {
                   ? `${i18n(loc, "overview.operation")}: ${status.operation}`
                   : i18n(loc, "overview.syncHint")}
               </span>
+              {skin === "fantasy" ? <FantasyStatCrystals /> : null}
             </div>
-            <div className="overview-stat">
+            <div
+              className={`overview-stat${skin === "fantasy" || skin === "skeuo" ? " overview-stat--crystal" : ""}`}
+            >
               <span className="overview-stat-label">
                 {i18n(loc, "overview.changes")}
               </span>
@@ -321,8 +342,11 @@ export function OverviewPane(props: Props) {
               <span className="muted small">
                 {i18n(loc, "overview.changesHint")}
               </span>
+              {skin === "fantasy" ? <FantasyStatCrystals /> : null}
             </div>
-            <div className="overview-stat">
+            <div
+              className={`overview-stat${skin === "fantasy" || skin === "skeuo" ? " overview-stat--crystal" : ""}`}
+            >
               <span className="overview-stat-label">
                 {i18n(loc, "overview.commits")}
               </span>
@@ -332,111 +356,61 @@ export function OverviewPane(props: Props) {
               <span className="muted small">
                 {i18n(loc, "overview.commitsHint")}
               </span>
+              {skin === "fantasy" ? <FantasyStatCrystals /> : null}
             </div>
           </div>
 
-          <div className="overview-charts">
-            <div className="overview-chart-card">
+          <div className={`overview-charts overview-charts--${skin}`}>
+            <div className={themeCardClass(skin, "crystal")}>
               <h5>{i18n(loc, "overview.activity")}</h5>
               {activity.days.length === 0 ? (
                 <p className="muted small">{i18n(loc, "overview.noActivity")}</p>
               ) : (
-                <div
-                  className="overview-bars"
-                  role="img"
-                  aria-label={i18n(loc, "overview.activity")}
-                >
-                  {activity.days.map(([day, n]) => (
-                    <div
-                      key={day}
-                      className="overview-bar-col"
-                      title={`${day}: ${n}`}
-                    >
-                      <div
-                        className="overview-bar"
-                        style={{
-                          height: `${Math.max(8, (n / activity.max) * 100)}%`,
-                        }}
-                      />
-                      <span className="overview-bar-label">{day.slice(5)}</span>
-                    </div>
-                  ))}
-                </div>
+                <ThemedActivityBars
+                  skin={skin}
+                  days={activity.days}
+                  max={activity.max}
+                  ariaLabel={i18n(loc, "overview.activity")}
+                />
               )}
             </div>
 
-            <div className="overview-chart-card">
+            <div className={themeCardClass(skin)}>
               <h5>{i18n(loc, "overview.authors")}</h5>
               {authors.list.length === 0 ? (
                 <p className="muted small">{i18n(loc, "overview.noActivity")}</p>
               ) : (
-                <ul className="overview-hbars">
-                  {authors.list.map(([name, n]) => (
-                    <li key={name}>
-                      <div className="overview-hbar-meta">
-                        <span title={name}>{name}</span>
-                        <span className="muted">{n}</span>
-                      </div>
-                      <div className="overview-hbar-track">
-                        <i style={{ width: `${(n / authors.max) * 100}%` }} />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <ThemedAuthorBars
+                  skin={skin}
+                  list={authors.list}
+                  max={authors.max}
+                />
               )}
             </div>
 
-            <div className="overview-chart-card">
+            <div className={themeCardClass(skin)}>
               <h5>{i18n(loc, "overview.calendar")}</h5>
               {calendar.every((d) => d.count === 0) ? (
                 <p className="muted small">{i18n(loc, "overview.noActivity")}</p>
               ) : (
-                <div className="overview-calendar" role="img" aria-label={i18n(loc, "overview.calendar")}>
-                  {calendarWeeks.map((week, wi) => (
-                    <div key={wi} className="overview-calendar-week">
-                      {week.map((day) => (
-                        <i
-                          key={day.date}
-                          className={`overview-calendar-cell level-${day.level}`}
-                          title={`${day.date}: ${day.count}`}
-                        />
-                      ))}
-                    </div>
-                  ))}
-                </div>
+                <ThemedCalendar
+                  skin={skin}
+                  weeks={calendarWeeks}
+                  ariaLabel={i18n(loc, "overview.calendar")}
+                />
               )}
             </div>
 
-            <div className="overview-chart-card">
+            <div className={themeCardClass(skin, "parchment")}>
               <h5>{i18n(loc, "overview.heat")}</h5>
               {heatRows.length === 0 ? (
                 <p className="muted small">{i18n(loc, "overview.heatEmpty")}</p>
               ) : (
-                <ul className="overview-heat">
-                  {heatRows.map((row) => (
-                    <li key={row.path} title={row.path}>
-                      <span
-                        className="overview-heat-name"
-                        style={{ paddingLeft: `${row.depth * 10}px` }}
-                      >
-                        {row.name}
-                      </span>
-                      <span className="overview-heat-bar">
-                        <i
-                          style={{
-                            width: `${Math.max(8, (row.count / heatMax) * 100)}%`,
-                            opacity: 0.35 + (row.count / heatMax) * 0.65,
-                          }}
-                        />
-                      </span>
-                      <span className="muted small">{row.count}</span>
-                    </li>
-                  ))}
-                </ul>
+                <ThemedHeat skin={skin} rows={heatRows} max={heatMax} />
               )}
             </div>
 
-            <div className="overview-chart-card">
+            <div className={themeCardClass(skin, "parchment")}>
               <h5>{i18n(loc, "overview.branches")}</h5>
               {branchRows.length === 0 ? (
                 <p className="muted small">—</p>
@@ -463,7 +437,7 @@ export function OverviewPane(props: Props) {
               )}
             </div>
 
-            <div className="overview-chart-card">
+            <div className={themeCardClass(skin, "parchment")}>
               <h5>{i18n(loc, "overview.largeFiles")}</h5>
               {largeFiles.length === 0 ? (
                 <p className="muted small">{i18n(loc, "overview.largeEmpty")}</p>
@@ -486,7 +460,7 @@ export function OverviewPane(props: Props) {
               )}
             </div>
 
-            <div className="overview-chart-card overview-chart-card--wide">
+            <div className={`${themeCardClass(skin)} overview-chart-card--wide`}>
               <h5>{i18n(loc, "overview.timing")}</h5>
               {timingSeries.samples.length === 0 ? (
                 <p className="muted small">{i18n(loc, "overview.timingEmpty")}</p>
