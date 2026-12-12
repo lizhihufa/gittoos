@@ -25,6 +25,7 @@ import {
   type ThemePaletteId,
   type ThemeStyleId,
 } from "./themeCatalog";
+import { isSkinnedTheme, themeAssetUrl } from "./themeAssets";
 import { applyThemeFx } from "./themeFx";
 import { installCopyGuard, setCopyAllowed } from "./copyGuard";
 
@@ -111,7 +112,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   useRepoCache: true,
   wallpaperPath: "",
   wallpaperKind: "none",
-  wallpaperLoadScrim: 42,
+  wallpaperLoadScrim: 22,
   welcomePanelOpacity: 70,
   terminalWallpaperPath: "",
   terminalWallpaperKind: "none",
@@ -220,7 +221,7 @@ export function loadPrefs(): AppPrefs {
     const terminalWallpaperKind: "none" | "image" =
       termKindRaw === "image" ? "image" : "none";
     const appearance = parseAppearanceTheme(parsed);
-    return {
+    return normalizeLoadedThemeWallpaper({
       themeStyle: appearance.themeStyle,
       themePalette: appearance.themePalette,
       customScheme: parsed.customScheme === "dark" ? "dark" : "light",
@@ -300,7 +301,7 @@ export function loadPrefs(): AppPrefs {
         );
         return { extraPaneOrder, extraPaneEnabled, defaultExtraPane };
       })(),
-    };
+    });
   } catch {
     return {
       ...DEFAULT_PREFS,
@@ -321,6 +322,105 @@ export function savePrefs(prefs: AppPrefs) {
   }
 }
 
+export function prefsHaveWallpaper(
+  prefs: Pick<
+    AppPrefs,
+    | "wallpaperKind"
+    | "wallpaperPath"
+    | "terminalWallpaperKind"
+    | "terminalWallpaperPath"
+  >,
+): boolean {
+  const load =
+    prefs.wallpaperKind !== "none" &&
+    Boolean(prefs.wallpaperPath) &&
+    !prefs.wallpaperPath.startsWith("builtin:");
+  const term =
+    prefs.terminalWallpaperKind !== "none" &&
+    Boolean(prefs.terminalWallpaperPath) &&
+    !prefs.terminalWallpaperPath.startsWith("builtin:");
+  return load || term;
+}
+
+function patchSetsWallpaper(patch: Partial<AppPrefs>): boolean {
+  if (patch.wallpaperKind != null && patch.wallpaperKind !== "none") return true;
+  if (
+    typeof patch.wallpaperPath === "string" &&
+    patch.wallpaperPath.length > 0 &&
+    !patch.wallpaperPath.startsWith("builtin:")
+  ) {
+    return true;
+  }
+  if (
+    patch.terminalWallpaperKind != null &&
+    patch.terminalWallpaperKind !== "none"
+  ) {
+    return true;
+  }
+  if (
+    typeof patch.terminalWallpaperPath === "string" &&
+    patch.terminalWallpaperPath.length > 0 &&
+    !patch.terminalWallpaperPath.startsWith("builtin:")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function clearWallpaperFields(prefs: AppPrefs): AppPrefs {
+  return {
+    ...prefs,
+    wallpaperPath: "",
+    wallpaperKind: "none",
+    terminalWallpaperPath: "",
+    terminalWallpaperKind: "none",
+  };
+}
+
+/**
+ * Wallpaper is tied to the Custom theme only:
+ * - setting a background forces / caches Custom
+ * - switching to a preset theme clears wallpaper fields
+ */
+export function reconcileThemeWallpaper(
+  merged: AppPrefs,
+  patch: Partial<AppPrefs>,
+): {
+  prefs: AppPrefs;
+  clearedWallpaper: boolean;
+  switchedToCustom: boolean;
+} {
+  let prefs = merged;
+  let clearedWallpaper = false;
+  let switchedToCustom = false;
+
+  if (patchSetsWallpaper(patch) && prefs.themeStyle !== "custom") {
+    prefs = { ...prefs, themeStyle: "custom" };
+    switchedToCustom = true;
+  }
+
+  if (
+    patch.themeStyle != null &&
+    patch.themeStyle !== "custom" &&
+    isLockedTheme(patch.themeStyle)
+  ) {
+    if (prefsHaveWallpaper(prefs)) {
+      clearedWallpaper = true;
+    }
+    prefs = clearWallpaperFields(prefs);
+  }
+
+  return { prefs, clearedWallpaper, switchedToCustom };
+}
+
+/** Legacy: wallpaper saved under a preset → adopt Custom so the image is kept. */
+export function normalizeLoadedThemeWallpaper(prefs: AppPrefs): AppPrefs {
+  if (prefsHaveWallpaper(prefs) && prefs.themeStyle !== "custom") {
+    return { ...prefs, themeStyle: "custom" };
+  }
+  return prefs;
+}
+
 export function applyPrefsToDocument(prefs: AppPrefs) {
   const root = document.documentElement;
   const tokens = resolveThemeTokens(prefs);
@@ -336,7 +436,7 @@ export function applyPrefsToDocument(prefs: AppPrefs) {
   root.lang = prefs.locale || "zh-CN";
   root.style.setProperty(
     "--wallpaper-load-scrim",
-    String(clampPercent(prefs.wallpaperLoadScrim, 42) / 100),
+    String(clampPercent(prefs.wallpaperLoadScrim, 22) / 100),
   );
   root.style.setProperty(
     "--welcome-panel-opacity",
@@ -365,48 +465,41 @@ export function applyPrefsToDocument(prefs: AppPrefs) {
   root.style.setProperty("--btn-bg", tokens.btnBg);
   root.style.setProperty("--btn-hover-border", tokens.btnHoverBorder);
 
-  // Asset-backed themes: keep CSS vars fresh for HMR/cache.
-  if (prefs.themeStyle === "fantasy") {
-    root.style.setProperty(
+  // Asset-backed preset themes: keep CSS vars fresh for HMR/cache.
+  if (isSkinnedTheme(prefs.themeStyle)) {
+    const skin = (file: string) =>
+      `url("${themeAssetUrl(prefs.themeStyle, file)}")`;
+    root.style.setProperty("--skin-bg", skin("bg.png"));
+    root.style.setProperty("--skin-card", skin("card-lg.png"));
+    root.style.setProperty("--skin-card-sm", skin("card-sm.png"));
+    root.style.setProperty("--skin-panel", skin("panel.png"));
+    root.style.setProperty("--skin-parchment", skin("parchment.png"));
+    root.style.setProperty("--skin-btn", skin("btn.png"));
+    root.style.setProperty("--skin-btn-wide", skin("btn-wide.png"));
+    // Legacy fantasy aliases used by older CSS selectors.
+    root.style.setProperty("--fantasy-bg", skin("bg.png"));
+    root.style.setProperty("--fantasy-frame-glass", skin("panel.png"));
+    root.style.setProperty("--fantasy-frame-parchment", skin("parchment.png"));
+    root.style.setProperty("--fantasy-btn", skin("btn.png"));
+    root.style.setProperty("--tech-btn", skin("btn.png"));
+  } else {
+    for (const key of [
+      "--skin-bg",
+      "--skin-card",
+      "--skin-card-sm",
+      "--skin-panel",
+      "--skin-parchment",
+      "--skin-btn",
+      "--skin-btn-wide",
       "--fantasy-bg",
-      'url("/theme/fantasy-bg.png")',
-    );
-    root.style.setProperty(
       "--fantasy-frame-glass",
-      'url("/theme/fantasy-frame-glass.png")',
-    );
-    root.style.setProperty(
       "--fantasy-frame-parchment",
-      'url("/theme/fantasy-frame-parchment.png")',
-    );
-    root.style.setProperty("--fantasy-btn", 'url("/theme/fantasy-btn.png")');
-  } else {
-    root.style.removeProperty("--fantasy-bg");
-    root.style.removeProperty("--fantasy-frame-glass");
-    root.style.removeProperty("--fantasy-frame-parchment");
-    root.style.removeProperty("--fantasy-btn");
-    root.style.removeProperty("--fantasy-frame-crystal");
-  }
-
-  if (prefs.themeStyle === "tech") {
-    root.style.setProperty("--tech-btn", 'url("/theme/tech-btn.png")');
-  } else {
-    root.style.removeProperty("--tech-btn");
-  }
-
-  if (prefs.themeStyle === "skeuo") {
-    root.style.setProperty("--skeuo-bg", 'url("/theme/skeuo-bg.png")');
-    root.style.setProperty("--skeuo-card", 'url("/theme/skeuo-card.png")');
-    root.style.setProperty(
-      "--skeuo-parchment",
-      'url("/theme/skeuo-parchment.png")',
-    );
-    root.style.setProperty("--skeuo-btn", 'url("/theme/skeuo-btn.png")');
-  } else {
-    root.style.removeProperty("--skeuo-bg");
-    root.style.removeProperty("--skeuo-card");
-    root.style.removeProperty("--skeuo-parchment");
-    root.style.removeProperty("--skeuo-btn");
+      "--fantasy-btn",
+      "--fantasy-frame-crystal",
+      "--tech-btn",
+    ]) {
+      root.style.removeProperty(key);
+    }
   }
 
   applyThemeFx(prefs.themeStyle);

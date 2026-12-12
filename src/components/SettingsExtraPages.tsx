@@ -432,7 +432,7 @@ export function SettingsResetPage({
         <p className="muted small">{i18n(locale, "reset.settings.desc")}</p>
         <button
           type="button"
-          className="primary"
+          className="primary btn-wide"
           onClick={() => {
             void (async () => {
               const phrase = i18n(locale, "reset.settings");
@@ -468,7 +468,7 @@ export function SettingsResetPage({
         <p className="muted small">{i18n(locale, "reset.data.desc")}</p>
         <button
           type="button"
-          className="danger"
+          className="danger btn-wide"
           onClick={() => {
             void (async () => {
               const phrase = i18n(locale, "reset.data");

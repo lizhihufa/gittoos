@@ -1,7 +1,7 @@
 {
   "name": "qingzhi",
   "private": true,
-  "version": "1.6.9",
+  "version": "1.6.15",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,8 +14,10 @@
     "tauri:dev": "node scripts/copy-vditor.mjs && tauri dev",
     "tauri:build": "tauri build",
     "tauri:build:win": "tauri build --bundles nsis",
+    "tauri:build:win:full": "tauri build --bundles nsis",
+    "tauri:build:win:light": "tauri build --bundles nsis --config src-tauri/tauri.windows.light.conf.json",
     "tauri:build:linux": "tauri build --bundles deb",
-    "tauri:build:all": "npm run tauri:build:win && npm run tauri:build:linux",
+    "tauri:build:all": "npm run tauri:build:win:light && npm run tauri:build:win:full && npm run tauri:build:linux",
     "build:installer": "tauri build --bundles nsis",
     "packager": "node packager/server.mjs"
   },

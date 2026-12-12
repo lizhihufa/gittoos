@@ -25,11 +25,22 @@ import { PlatformToggle } from "./PlatformToggle";
 
 export type OverviewPlatform = "local" | "github" | "gitee";
 
+const SKINNED_THEMES = new Set<ThemeStyleId>([
+  "tech",
+  "inkwash",
+  "cyberpunk",
+  "fantasy",
+]);
+
+function isSkinnedTheme(skin: ThemeStyleId): boolean {
+  return SKINNED_THEMES.has(skin);
+}
+
 function themeCardClass(
   skin: ThemeStyleId,
   kind?: "parchment" | "crystal" | "glass",
 ) {
-  if (skin !== "fantasy" && skin !== "skeuo") return "overview-chart-card";
+  if (!isSkinnedTheme(skin)) return "overview-chart-card";
   if (kind === "parchment") {
     return "overview-chart-card overview-chart-card--parchment";
   }
@@ -295,7 +306,7 @@ export function OverviewPane(props: Props) {
         <>
           <div className="overview-grid">
             <div
-              className={`overview-stat${skin === "fantasy" || skin === "skeuo" ? " overview-stat--crystal" : ""}`}
+              className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
             >
               <span className="overview-stat-label">
                 {i18n(loc, "overview.branch")}
@@ -314,7 +325,7 @@ export function OverviewPane(props: Props) {
               {skin === "fantasy" ? <FantasyStatCrystals /> : null}
             </div>
             <div
-              className={`overview-stat${skin === "fantasy" || skin === "skeuo" ? " overview-stat--crystal" : ""}`}
+              className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
             >
               <span className="overview-stat-label">
                 {i18n(loc, "overview.sync")}
@@ -330,7 +341,7 @@ export function OverviewPane(props: Props) {
               {skin === "fantasy" ? <FantasyStatCrystals /> : null}
             </div>
             <div
-              className={`overview-stat${skin === "fantasy" || skin === "skeuo" ? " overview-stat--crystal" : ""}`}
+              className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
             >
               <span className="overview-stat-label">
                 {i18n(loc, "overview.changes")}
@@ -345,7 +356,7 @@ export function OverviewPane(props: Props) {
               {skin === "fantasy" ? <FantasyStatCrystals /> : null}
             </div>
             <div
-              className={`overview-stat${skin === "fantasy" || skin === "skeuo" ? " overview-stat--crystal" : ""}`}
+              className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
             >
               <span className="overview-stat-label">
                 {i18n(loc, "overview.commits")}
@@ -493,7 +504,7 @@ export function OverviewPane(props: Props) {
       ) : (
         <>
           {platformTarget && !platformTarget.loggedIn ? (
-            <div className="overview-empty">
+            <div className={`${themeCardClass(skin)} overview-empty`}>
               <p className="muted">
                 {i18n(
                   loc,
@@ -504,7 +515,7 @@ export function OverviewPane(props: Props) {
               </p>
               <button
                 type="button"
-                className="pane-btn pane-btn--sm"
+                className="pane-btn pane-btn--primary pane-btn--sm"
                 onClick={() =>
                   props.onOpenAuth(
                     props.platform === "gitee" ? "gitee" : "github",
@@ -515,12 +526,31 @@ export function OverviewPane(props: Props) {
               </button>
             </div>
           ) : loading ? (
-            <p className="muted pad">{i18n(loc, "overview.loading")}</p>
+            <div className={`${themeCardClass(skin)} overview-empty`}>
+              <p className="muted">{i18n(loc, "overview.loading")}</p>
+            </div>
           ) : error ? (
-            <p className="overview-error">{error}</p>
+            <div className={`${themeCardClass(skin)} overview-empty`}>
+              <p className="overview-error">{error}</p>
+              {/请先登录|Sign in|登录/i.test(error) ? (
+                <button
+                  type="button"
+                  className="pane-btn pane-btn--primary pane-btn--sm"
+                  onClick={() =>
+                    props.onOpenAuth(
+                      props.platform === "gitee" ? "gitee" : "github",
+                    )
+                  }
+                >
+                  {i18n(loc, "overview.login")}
+                </button>
+              ) : null}
+            </div>
           ) : stats ? (
             <>
-              <div className="overview-platform-head">
+              <div
+                className={`${themeCardClass(skin)} overview-platform-head`}
+              >
                 <div>
                   <strong>{stats.fullName || `${stats.owner}/${stats.repo}`}</strong>
                   {stats.description ? (
@@ -541,21 +571,29 @@ export function OverviewPane(props: Props) {
               </div>
 
               <div className="overview-grid overview-grid--platform">
-                <div className="overview-stat">
+                <div
+                  className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
+                >
                   <span className="overview-stat-label">Stars</span>
                   <strong className="overview-stat-value">{stats.stars}</strong>
                 </div>
-                <div className="overview-stat">
+                <div
+                  className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
+                >
                   <span className="overview-stat-label">Forks</span>
                   <strong className="overview-stat-value">{stats.forks}</strong>
                 </div>
-                <div className="overview-stat">
+                <div
+                  className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
+                >
                   <span className="overview-stat-label">
                     {i18n(loc, "overview.watchers")}
                   </span>
                   <strong className="overview-stat-value">{stats.watchers}</strong>
                 </div>
-                <div className="overview-stat">
+                <div
+                  className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
+                >
                   <span className="overview-stat-label">
                     {i18n(loc, "overview.issues")}
                   </span>
@@ -565,8 +603,8 @@ export function OverviewPane(props: Props) {
                 </div>
               </div>
 
-              <div className="overview-charts">
-                <div className="overview-chart-card">
+              <div className={`overview-charts overview-charts--${skin}`}>
+                <div className={themeCardClass(skin, "crystal")}>
                   <h5>{i18n(loc, "overview.board")}</h5>
                   <div className="overview-board">
                     <div className="overview-board-cell">
@@ -608,7 +646,7 @@ export function OverviewPane(props: Props) {
                   </div>
                 </div>
 
-                <div className="overview-chart-card">
+                <div className={themeCardClass(skin, "parchment")}>
                   <h5>{i18n(loc, "overview.languages")}</h5>
                   {stats.languages.length === 0 ? (
                     <p className="muted small">—</p>
@@ -646,7 +684,7 @@ export function OverviewPane(props: Props) {
                   )}
                 </div>
 
-                <div className="overview-chart-card">
+                <div className={themeCardClass(skin, "parchment")}>
                   <h5>{i18n(loc, "overview.contributors")}</h5>
                   {stats.contributors.length === 0 ? (
                     <p className="muted small">—</p>
@@ -672,7 +710,7 @@ export function OverviewPane(props: Props) {
                 </div>
 
                 {props.platform === "github" ? (
-                  <div className="overview-chart-card">
+                  <div className={themeCardClass(skin)}>
                     <h5>{i18n(loc, "overview.actions")}</h5>
                     {(stats.workflowRuns ?? []).length === 0 ? (
                       <p className="muted small">
@@ -720,7 +758,9 @@ export function OverviewPane(props: Props) {
               </p>
             </>
           ) : (
-            <p className="muted pad">{i18n(loc, "overview.needRepo")}</p>
+            <div className={`${themeCardClass(skin)} overview-empty`}>
+              <p className="muted">{i18n(loc, "overview.needRepo")}</p>
+            </div>
           )}
         </>
       )}

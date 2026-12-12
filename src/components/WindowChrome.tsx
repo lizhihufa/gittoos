@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { t as i18n } from "../i18n";
 import type { ThemeStyleId } from "../themeCatalog";
-import { QingzhiBrandMark } from "../themeIcons";
+import { ThemeBrandIcon } from "../themeIcons";
 
 type Props = {
   /** Transparent chrome so wallpaper can show through (welcome / boot). */
@@ -125,6 +125,7 @@ export function WindowChrome({
   overlay = false,
   version,
   locale = "zh-CN",
+  themeStyle = "qingzhi",
   updateAvailable = false,
   updateBusy = false,
   onCheckUpdate,
@@ -184,7 +185,11 @@ export function WindowChrome({
             })();
           }}
         >
-          <QingzhiBrandMark size={16} className="window-chrome-icon" />
+          <ThemeBrandIcon
+            styleId={themeStyle}
+            size={16}
+            className="window-chrome-icon"
+          />
           <span className="window-chrome-title">{titleText}</span>
         </div>
         {(onCheckUpdate || onUpdateClick) && (

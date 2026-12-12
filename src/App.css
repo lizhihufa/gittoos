@@ -84,6 +84,7 @@ body,
   margin: 0;
   height: 100%;
   overflow: hidden;
+  background: var(--bg);
 }
 
 #root {
@@ -370,6 +371,19 @@ button.danger {
   color: var(--danger);
 }
 
+/* Full-width action strip (settings reset / delete, etc.) */
+button.btn-wide,
+.pane-btn.btn-wide {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: center;
+  margin-top: 0.65rem;
+  min-height: 2.25rem;
+  padding: 0.5rem 0.85rem;
+  font-weight: 650;
+}
+
 .muted {
   color: var(--muted);
 }
@@ -406,6 +420,8 @@ button.danger {
   inset: 0;
   z-index: 0;
   overflow: hidden;
+  /* Cutout wallpapers have transparent corners — never let WebView black show. */
+  background: var(--bg);
 }
 
 .welcome-media {
@@ -419,19 +435,46 @@ button.danger {
 .welcome-scrim {
   position: absolute;
   inset: 0;
+  /* Dark veil only — opacity from prefs. Do not mix --bg (that washes wallpaper gray). */
   background: #0c1210;
-  opacity: var(--wallpaper-load-scrim, 0.42);
+  opacity: var(--wallpaper-load-scrim, 0.22);
+  pointer-events: none;
 }
 
 .welcome.has-wallpaper .welcome-card {
   position: relative;
   z-index: 1;
-  backdrop-filter: blur(10px);
+  isolation: isolate;
+  /* Blur on ::before only — never on the card (WebView2 blurs nested overflow text). */
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.welcome.has-wallpaper .welcome-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  border: none;
+  box-shadow: none;
+  outline: none;
   background: color-mix(
     in srgb,
     var(--panel) calc(var(--welcome-panel-opacity, 0.7) * 100%),
     transparent
   );
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.welcome.has-wallpaper .welcome-card > * {
+  position: relative;
+  z-index: 1;
 }
 
 .welcome-card {
@@ -443,20 +486,26 @@ button.danger {
     var(--panel) calc(var(--welcome-panel-opacity, 0.7) * 100%),
     transparent
   );
-  border: 1px solid var(--line);
+  /* No dark rim — border fully transparent (avoids left/right black edge) */
+  border: 1px solid transparent;
   border-radius: 14px;
   padding: 1.75rem;
-  box-shadow: 0 18px 40px rgba(40, 30, 10, 0.08);
+  box-shadow: 0 18px 40px rgba(40, 30, 10, 0.06);
   animation: card-rise 0.55s ease both;
+  outline: none;
+}
+
+.brand-mark,
+.qingzhi-brand-mark {
+  display: block;
+  border-radius: 16px;
+  overflow: hidden;
 }
 
 .brand-mark {
-  display: block;
   width: 72px;
   height: 72px;
   margin: 0 0 0.85rem;
-  border-radius: 16px;
-  overflow: hidden;
   box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
@@ -964,6 +1013,8 @@ html[data-scheme="dark"] .hunk-lines .diff-line--selected {
 }
 
 .welcome-terminal {
+  position: relative;
+  z-index: 1;
   margin-top: 1rem;
   text-align: left;
 }
@@ -1026,9 +1077,10 @@ html[data-scheme="dark"] .hunk-lines .diff-line--selected {
 
 .terminal.has-wallpaper .terminal-header,
 .terminal.has-wallpaper .terminal-input {
-  background: rgba(27, 30, 34, 0.72);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  /* Solid scrim only — backdrop-filter here can smear adjacent log text in WebView2 */
+  background: rgba(27, 30, 34, 0.92);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .terminal.has-wallpaper .terminal-body {
@@ -1069,7 +1121,11 @@ html[data-scheme="dark"] .hunk-lines .diff-line--selected {
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  /* Keep log sharp: no filter / soft shadow that reads as blur on light panels */
+  filter: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  text-shadow: none;
 }
 
 .terminal-input {
@@ -1123,7 +1179,11 @@ html[data-scheme="dark"] .hunk-lines .diff-line--selected {
 }
 
 .theme-toolbar-menu.is-open {
-  z-index: 70;
+  z-index: 80;
+}
+
+.welcome-actions .theme-toolbar-menu.is-open {
+  z-index: 90;
 }
 
 .theme-toolbar-trigger {
@@ -1150,8 +1210,6 @@ html[data-scheme="dark"] .hunk-lines .diff-line--selected {
 }
 
 .theme-toolbar-dropdown {
-  position: absolute;
-  top: calc(100% + 4px);
   z-index: 90;
   min-width: 240px;
   max-width: min(320px, 86vw);
@@ -1165,12 +1223,11 @@ html[data-scheme="dark"] .hunk-lines .diff-line--selected {
   box-shadow: 0 10px 28px color-mix(in srgb, #000 16%, transparent);
 }
 
-.theme-toolbar-dropdown.align-left {
-  left: 0;
-}
-
-.theme-toolbar-dropdown.align-right {
-  right: 0;
+/* Portaled to body so welcome terminal / card stacking cannot cover it. */
+.theme-toolbar-dropdown.is-portal {
+  position: fixed;
+  z-index: 10050;
+  right: auto;
 }
 
 .theme-toolbar-dropdown > button {
@@ -2343,6 +2400,8 @@ html[data-scheme="light"] .commit-panel {
 }
 
 .welcome-actions {
+  position: relative;
+  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -2379,6 +2438,25 @@ html[data-scheme="light"] .commit-panel {
   display: flex;
   flex-direction: column;
   gap: 0;
+  /* Match the active theme page backdrop (not a frosted panel wash). */
+  background-color: var(--bg);
+  background-image: var(--settings-theme-bg, none);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: cover;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Custom + wallpaper: darken slightly so settings text stays readable. */
+html[data-theme-style="custom"] .modal.settings-shell.has-settings-wallpaper,
+html[data-theme-style="custom"] .settings-modal.settings-shell.has-settings-wallpaper {
+  background-image:
+    linear-gradient(
+      color-mix(in srgb, var(--bg) 28%, transparent),
+      color-mix(in srgb, var(--bg) 28%, transparent)
+    ),
+    var(--settings-theme-bg);
 }
 
 .modal-mask.settings-mask {
@@ -2393,6 +2471,8 @@ html[data-scheme="light"] .commit-panel {
   z-index: 80; /* below window chrome (90) */
   isolation: isolate;
   overflow: hidden;
+  /* Shell paints the theme backdrop; keep mask clear. */
+  background: transparent;
 }
 
 .modal.settings-shell.settings-shell-fullscreen,
@@ -2838,14 +2918,14 @@ html[data-scheme="light"] .commit-panel {
   align-items: flex-start;
   gap: 1rem;
   padding: 1rem 1.15rem 0.85rem;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
   background:
     linear-gradient(
       135deg,
       color-mix(in srgb, var(--accent) 10%, transparent),
       transparent 55%
     ),
-    var(--panel);
+    color-mix(in srgb, var(--panel) 52%, transparent);
 }
 
 .settings-shell-head h3 {
@@ -2874,8 +2954,8 @@ html[data-scheme="light"] .commit-panel {
   flex-direction: column;
   gap: 0.3rem;
   padding: 0.75rem 0.65rem;
-  border-right: 1px solid var(--line);
-  background: var(--surface);
+  border-right: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  background: color-mix(in srgb, var(--surface) 48%, transparent);
   overflow: auto;
 }
 
@@ -2937,6 +3017,7 @@ html[data-scheme="light"] .commit-panel {
   min-height: 0;
   overflow: auto;
   padding: 0.95rem 1.1rem 1.15rem;
+  background: transparent;
 }
 
 .settings-pane-intro {
@@ -2956,9 +3037,9 @@ html[data-scheme="light"] .commit-panel {
   display: grid;
   gap: 0.55rem;
   padding: 0.85rem;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
   border-radius: 12px;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
 }
 
 @media (max-width: 720px) {
@@ -4389,6 +4470,8 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
 }
 
 .overview-pane {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 0.85rem 0.9rem 1.25rem;
   box-sizing: border-box;
@@ -7062,6 +7145,19 @@ html[data-scheme="dark"] .notice-box {
   opacity: var(--wallpaper-load-scrim, 0.42);
 }
 
+/* Light skinned theme: keep boot text readable over pale pack backgrounds */
+.boot-screen--inkwash .boot-scrim {
+  background: #1a1f1c;
+  opacity: 0.42;
+}
+
+.boot-screen--tech .boot-scrim,
+.boot-screen--cyberpunk .boot-scrim,
+.boot-screen--fantasy .boot-scrim {
+  background: #070b12;
+  opacity: 0.38;
+}
+
 .boot-progress-track {
   position: absolute;
   top: 0;
@@ -7795,14 +7891,6 @@ html [contenteditable="true"] {
   stroke: color-mix(in srgb, #00e5ff 80%, #fff);
 }
 
-.theme-fx--skeuo .theme-fx-trail .trail-segments--glow path {
-  stroke: color-mix(in srgb, var(--accent) 35%, transparent);
-}
-
-.theme-fx--skeuo .theme-fx-trail .trail-segments--core path {
-  stroke: color-mix(in srgb, var(--accent) 70%, #fff);
-}
-
 .theme-fx--fantasy .theme-fx-trail .trail-segments--glow path {
   stroke: color-mix(in srgb, #d4a857 48%, transparent);
 }
@@ -8362,49 +8450,6 @@ html[data-theme-style="cyberpunk"] button.primary {
   text-shadow: 0 0 10px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
-/* ── 极简拟物：柔阴影浮雕，少粒子 ── */
-.theme-fx--skeuo .theme-fx-spot,
-.theme-fx--skeuo .theme-fx-wash,
-.theme-fx--skeuo .theme-fx-vignette {
-  opacity: 1;
-}
-
-.theme-fx--skeuo .theme-fx-spot {
-  width: 5rem;
-  height: 5rem;
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, #fff 55%, transparent) 0%,
-    color-mix(in srgb, var(--accent) 10%, transparent) 48%,
-    transparent 72%
-  );
-  mix-blend-mode: soft-light;
-}
-
-.theme-fx--skeuo .theme-fx-wash {
-  opacity: 0.7;
-  background:
-    radial-gradient(
-      50rem 30rem at 50% 0%,
-      color-mix(in srgb, #fff 45%, transparent),
-      transparent 60%
-    ),
-    radial-gradient(
-      36rem 24rem at 80% 100%,
-      color-mix(in srgb, var(--accent) 10%, transparent),
-      transparent 55%
-    );
-}
-
-.theme-fx--skeuo .theme-fx-vignette {
-  opacity: 0.35;
-  background: radial-gradient(
-    ellipse 100% 80% at 50% 40%,
-    transparent 50%,
-    color-mix(in srgb, var(--bg) 40%, #c5d2c9) 100%
-  );
-}
-
 /* ── 奇幻魔法：星尘 + 璃光描边 ── */
 .theme-fx--fantasy .theme-fx-spot,
 .theme-fx--fantasy .theme-fx-ring,
@@ -8750,8 +8795,7 @@ html[data-theme-style="cyberpunk"] button.primary {
 .overview-bar--tech,
 .overview-bar--cyber,
 .overview-bar--crystal,
-.overview-bar--bamboo,
-.overview-bar--skeuo {
+.overview-bar--bamboo {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -8847,7 +8891,10 @@ html[data-theme-style="cyberpunk"] button.primary {
 }
 
 /* ——— TECH ——— */
-html[data-theme-style="tech"] body {
+html[data-theme-style="tech"] body,
+html[data-theme-style="tech"] .modal.settings-shell,
+html[data-theme-style="tech"] .settings-modal.settings-shell {
+  background-color: var(--bg);
   background-image:
     radial-gradient(ellipse 70% 45% at 50% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 55%),
     linear-gradient(180deg, #0a1420 0%, var(--bg) 50%, #0a1420 100%);
@@ -8856,7 +8903,6 @@ html[data-theme-style="tech"] body {
 
 html[data-theme-style="tech"] .welcome-card,
 html[data-theme-style="tech"] .sidebar,
-html[data-theme-style="tech"] .terminal,
 html[data-theme-style="tech"] .commit-panel,
 html[data-theme-style="tech"] .diff-panel,
 html[data-theme-style="tech"] .settings-card,
@@ -8871,6 +8917,17 @@ html[data-theme-style="tech"] .overview-chart-card {
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, #9fe0ff 10%, transparent),
     0 8px 24px color-mix(in srgb, #000 22%, transparent);
+}
+
+/* Terminal must stay sharp — no backdrop-filter on the log container */
+html[data-theme-style="tech"] .terminal {
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  background: color-mix(in srgb, #0a1420 88%, var(--panel));
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 22%, transparent);
+  color: #d7eef8;
 }
 
 html[data-theme-style="tech"] .tabs {
@@ -8961,26 +9018,26 @@ html[data-theme-style="tech"] .overview-heat-bar > i {
   box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-/* Tech primary: cyan HUD pill cutout */
+/* Tech primary: cyan HUD pill cutout (path owned by --skin-btn / applyPrefs) */
 html[data-theme-style="tech"] {
-  --tech-btn: url("/theme/tech-btn.png");
+  --tech-btn: var(--skin-btn, url("/theme/tech/btn.png?v=20261211d"));
 }
 
 html[data-theme-style="tech"] button.primary,
 html[data-theme-style="tech"] .pane-btn--primary,
 html[data-theme-style="tech"] .commit-actions .primary {
   border: none !important;
-  color: #042028;
-  text-shadow: 0 1px 0 rgba(190, 255, 255, 0.45);
+  color: var(--skin-btn-ink, #e8f7ff);
+  text-shadow: none;
   background-color: transparent !important;
-  background-image: var(--tech-btn) !important;
+  background-image: var(--skin-btn, var(--tech-btn)) !important;
   background-repeat: no-repeat !important;
   background-position: center !important;
   background-size: 100% 100% !important;
   box-shadow: none !important;
-  min-height: 2.15rem;
-  padding: 0.5rem 1.35rem;
-  border-radius: 999px;
+  min-height: 0;
+  padding: 0.35rem 0.65rem;
+  border-radius: 6px;
 }
 
 html[data-theme-style="tech"] button.primary:hover:not(:disabled),
@@ -8992,7 +9049,9 @@ html[data-theme-style="tech"] .commit-actions .primary:hover:not(:disabled) {
 }
 
 /* ——— INKWASH ——— */
-html[data-theme-style="inkwash"] body {
+html[data-theme-style="inkwash"] body,
+html[data-theme-style="inkwash"] .modal.settings-shell,
+html[data-theme-style="inkwash"] .settings-modal.settings-shell {
   background-color: var(--bg);
   background-image:
     radial-gradient(ellipse 55% 40% at 12% 18%, color-mix(in srgb, #3d5248 7%, transparent), transparent 60%),
@@ -9005,7 +9064,6 @@ html[data-theme-style="inkwash"] body {
 
 html[data-theme-style="inkwash"] .welcome-card,
 html[data-theme-style="inkwash"] .sidebar,
-html[data-theme-style="inkwash"] .terminal,
 html[data-theme-style="inkwash"] .commit-panel,
 html[data-theme-style="inkwash"] .diff-panel,
 html[data-theme-style="inkwash"] .settings-card,
@@ -9016,6 +9074,16 @@ html[data-theme-style="inkwash"] .overview-chart-card {
   border-radius: 4px 14px 6px 12px;
   border: 1px solid color-mix(in srgb, #3d5248 16%, var(--line));
   background: linear-gradient(165deg, #fffcf7 0%, color-mix(in srgb, var(--panel) 92%, #ebe6dc) 100%);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+html[data-theme-style="inkwash"] .terminal {
+  border-radius: 4px 14px 6px 12px;
+  border: 1px solid color-mix(in srgb, #3d5248 16%, var(--line));
+  background: #1a1f1c !important;
+  color: #e8efe6;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   box-shadow: 0 10px 28px color-mix(in srgb, var(--text) 5%, transparent);
 }
 
@@ -9086,7 +9154,9 @@ html[data-theme-style="inkwash"] .overview-heat-bar > i {
 }
 
 /* ——— CYBERPUNK ——— */
-html[data-theme-style="cyberpunk"] body {
+html[data-theme-style="cyberpunk"] body,
+html[data-theme-style="cyberpunk"] .modal.settings-shell,
+html[data-theme-style="cyberpunk"] .settings-modal.settings-shell {
   background-image:
     linear-gradient(180deg, #080812 0%, var(--bg) 45%, #100818 100%),
     repeating-linear-gradient(
@@ -9096,11 +9166,11 @@ html[data-theme-style="cyberpunk"] body {
     );
   background-blend-mode: normal, overlay;
   background-attachment: fixed;
+  background-color: var(--bg);
 }
 
 html[data-theme-style="cyberpunk"] .welcome-card,
 html[data-theme-style="cyberpunk"] .sidebar,
-html[data-theme-style="cyberpunk"] .terminal,
 html[data-theme-style="cyberpunk"] .commit-panel,
 html[data-theme-style="cyberpunk"] .diff-panel,
 html[data-theme-style="cyberpunk"] .settings-card,
@@ -9117,6 +9187,18 @@ html[data-theme-style="cyberpunk"] .overview-chart-card {
       var(--panel) 55%,
       color-mix(in srgb, #ff3d9a 4%, var(--panel)) 100%
     );
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, #ff3d9a 12%, transparent),
+    0 0 18px color-mix(in srgb, #2de2ff 10%, transparent);
+}
+
+html[data-theme-style="cyberpunk"] .terminal {
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #2de2ff 34%, var(--line));
+  background: #0a0a12 !important;
+  color: #d7f7ff;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   box-shadow:
     0 0 0 1px color-mix(in srgb, #ff3d9a 12%, transparent),
     0 0 18px color-mix(in srgb, #2de2ff 10%, transparent);
@@ -9182,359 +9264,20 @@ html[data-theme-style="cyberpunk"] .overview-heat-bar > i {
   background: linear-gradient(90deg, #2de2ff, #ff3d9a);
 }
 
-/* ——— SKEUO — asset skins + soft UI chrome ——— */
-html[data-theme-style="skeuo"] {
-  --skeuo-bg: url("/theme/skeuo-bg.png");
-  --skeuo-card: url("/theme/skeuo-card.png");
-  --skeuo-parchment: url("/theme/skeuo-parchment.png");
-  --skeuo-btn: url("/theme/skeuo-btn.png");
-  --skeuo-radius: 16px;
-  --skeuo-soft: #eef3f0;
-  --skeuo-ink: #24302b;
+/* Cutout cards must not get the glass ::before fill (shows as a hard frame). */
+html[data-theme-style="fantasy"] .welcome.has-wallpaper .welcome-card::before {
+  display: none !important;
 }
 
-html[data-theme-style="skeuo"],
-html[data-theme-style="skeuo"] body {
-  /* Soft mint underlay behind the frosted panel asset */
-  background-color: #d5dfd9 !important;
-  background-image: none !important;
-  color: var(--skeuo-ink);
-}
-
-/* New frosted panel backdrop (user-provided) */
-html[data-theme-style="skeuo"] body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-color: #d5dfd9;
-  background-image: var(--skeuo-bg);
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: cover;
-}
-
-html[data-theme-style="skeuo"] #root,
-html[data-theme-style="skeuo"] .app {
-  position: relative;
-  z-index: 1;
-  background: transparent !important;
-}
-
-html[data-theme-style="skeuo"] .welcome,
-html[data-scheme="light"][data-theme-style="skeuo"] .welcome {
-  background: transparent !important;
-}
-
-/* Keep panes clear so the inset panel shows through */
-html[data-theme-style="skeuo"] .overview-pane,
-html[data-theme-style="skeuo"] .extra-pane,
-html[data-theme-style="skeuo"] .extra,
-html[data-theme-style="skeuo"] .panel,
-html[data-theme-style="skeuo"] .split-pane,
-html[data-theme-style="skeuo"] .main,
-html[data-theme-style="skeuo"] .sidebar-scroll,
-html[data-theme-style="skeuo"] .change-group,
-html[data-theme-style="skeuo"] .terminal,
-html[data-theme-style="skeuo"] .terminal-embedded,
-html[data-theme-style="skeuo"] .terminal-header,
-html[data-theme-style="skeuo"] .terminal-body,
-html[data-theme-style="skeuo"] .window-chrome,
-html[data-theme-style="skeuo"] .group-header,
-html[data-theme-style="skeuo"] .panel-header {
-  background: transparent !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-}
-
-/* Right content gutter so cards aren't flush/clipped by scroll edge */
-html[data-theme-style="skeuo"] .overview-pane,
-html[data-theme-style="skeuo"] .extra-pane {
-  padding-right: 1.15rem !important;
-  padding-left: 1rem !important;
-}
-
-html[data-theme-style="skeuo"] .main {
-  margin-right: 4px;
-}
-
-/* Sidebar: soft raised sheet instead of bare flat strip */
-html[data-theme-style="skeuo"] .sidebar {
-  border-right: none !important;
-  background: color-mix(in srgb, var(--skeuo-soft) 55%, transparent) !important;
-  box-shadow:
-    inset -1px 0 0 color-mix(in srgb, var(--text) 6%, transparent),
-    6px 0 18px color-mix(in srgb, #1a2820 4%, transparent) !important;
-}
-
-html[data-theme-style="skeuo"] .commit-panel,
-html[data-theme-style="skeuo"] .toolbar,
-html[data-theme-style="skeuo"] .tabs,
-html[data-theme-style="skeuo"] .changes-filter {
-  background: transparent !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-}
-
-html[data-theme-style="skeuo"] .commit-panel textarea,
-html[data-theme-style="skeuo"] .changes-filter input,
-html[data-theme-style="skeuo"] .sidebar input[type="search"],
-html[data-theme-style="skeuo"] .sidebar input:not([type="checkbox"]):not([type="radio"]) {
-  border: none !important;
-  border-radius: 12px !important;
-  background: color-mix(in srgb, #fff 55%, var(--skeuo-soft)) !important;
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--text) 10%, transparent),
-    inset -1px -1px 4px color-mix(in srgb, #fff 70%, transparent) !important;
-}
-
-/*
- * Cards: cutout only — same as fantasy.
- * Solid fill behind alpha = fake black/grey rectangle border.
- */
-html[data-theme-style="skeuo"] .welcome-card,
-html[data-theme-style="skeuo"] .welcome.has-wallpaper .welcome-card,
-html[data-theme-style="skeuo"] .diff-panel,
-html[data-theme-style="skeuo"] .settings-card,
-html[data-theme-style="skeuo"] .wallpaper-panel,
-html[data-theme-style="skeuo"] .extra-pane-prefs-card,
-html[data-theme-style="skeuo"] .overview-stat,
-html[data-theme-style="skeuo"] .overview-chart-card {
-  position: relative;
-  isolation: isolate;
-  border: none !important;
-  border-radius: 0 !important;
-  overflow: visible !important;
-  background-color: transparent !important;
-  background-image: var(--skeuo-card) !important;
-  background-size: 100% 100% !important;
-  background-position: center !important;
-  background-repeat: no-repeat !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-}
-
-html[data-theme-style="skeuo"] .overview-stat,
-html[data-theme-style="skeuo"] .overview-stat--crystal,
-html[data-theme-style="skeuo"] .overview-chart-card--crystal,
-html[data-theme-style="skeuo"] .overview-chart-card--glass {
-  color: var(--skeuo-ink);
-  padding: 1.05rem 1.2rem 1.1rem;
-}
-
-html[data-theme-style="skeuo"] .overview-stat > *,
-html[data-theme-style="skeuo"] .overview-chart-card > * {
-  position: relative;
-  z-index: 1;
-}
-
-html[data-theme-style="skeuo"] .overview-chart-card--parchment {
-  border-radius: 0 !important;
-  overflow: visible !important;
-  background-color: transparent !important;
-  background-image: var(--skeuo-parchment) !important;
-  background-size: 100% 100% !important;
-  color: #2a322e;
-  padding: 1.5rem 1.7rem 1.55rem;
-  box-shadow: none !important;
-}
-
-html[data-theme-style="skeuo"] .overview-chart-card--parchment h5,
-html[data-theme-style="skeuo"] .overview-chart-card--parchment .overview-hbar-meta,
-html[data-theme-style="skeuo"] .overview-chart-card--parchment .overview-heat-name,
-html[data-theme-style="skeuo"] .overview-chart-card--parchment .overview-branch-meta strong {
-  color: #2a322e;
-}
-
-html[data-theme-style="skeuo"] .overview-chart-card--parchment .muted {
-  color: #5b6e62 !important;
-}
-
-/* Primary = asset pill */
-html[data-theme-style="skeuo"] button.primary,
-html[data-theme-style="skeuo"] .pane-btn--primary {
-  border: none !important;
-  color: #1c2e24;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
-  background-color: transparent !important;
-  background-image: var(--skeuo-btn) !important;
-  background-repeat: no-repeat !important;
-  background-position: center !important;
-  background-size: 100% 100% !important;
-  box-shadow: none !important;
-  min-height: 2.2rem;
-  padding: 0.5rem 1.4rem;
-  border-radius: 999px;
-}
-
-html[data-theme-style="skeuo"] button.primary:hover:not(:disabled),
-html[data-theme-style="skeuo"] .pane-btn--primary:hover:not(:disabled) {
-  filter: brightness(1.04);
-  background-color: transparent !important;
-}
-
-/* Soft / ghost / toolbar: matched raised chips */
-html[data-theme-style="skeuo"] .pane-btn--soft,
-html[data-theme-style="skeuo"] .pane-btn--ghost:not(.release-platform-toggle > .pane-btn),
-html[data-theme-style="skeuo"] .welcome-actions button:not(.primary),
-html[data-theme-style="skeuo"] .recent-open,
-html[data-theme-style="skeuo"] .recent-remove,
-html[data-theme-style="skeuo"] .toolbar > button:not(.primary):not(.pane-btn--primary),
-html[data-theme-style="skeuo"] .toolbar .pane-btn:not(.pane-btn--primary),
-html[data-theme-style="skeuo"] .commit-actions button:not(.primary),
-html[data-theme-style="skeuo"] .changes-filter .pane-btn {
-  border: none !important;
-  border-radius: 11px !important;
-  background: color-mix(in srgb, #fff 42%, var(--skeuo-soft)) !important;
-  box-shadow:
-    3px 3px 8px color-mix(in srgb, var(--text) 9%, transparent),
-    -2px -2px 6px color-mix(in srgb, #fff 70%, transparent) !important;
-}
-
-html[data-theme-style="skeuo"] .release-platform-thumb {
-  border: none;
-  border-radius: 9px;
-  background: color-mix(in srgb, #fff 62%, var(--skeuo-soft));
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--text) 10%, transparent),
-    inset -1px -1px 4px color-mix(in srgb, #fff 65%, transparent);
-}
-
-html[data-theme-style="skeuo"] .pane-btn--soft:hover:not(:disabled),
-html[data-theme-style="skeuo"] .pane-btn--ghost:hover:not(:disabled),
-html[data-theme-style="skeuo"] .toolbar > button:not(.primary):hover:not(:disabled),
-html[data-theme-style="skeuo"] .commit-actions button:not(.primary):hover:not(:disabled) {
-  filter: brightness(1.03);
-}
-
-html[data-theme-style="skeuo"] .commit-actions .primary {
-  border: none !important;
-  color: #1c2e24 !important;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
-  background-color: transparent !important;
-  background-image: var(--skeuo-btn) !important;
-  background-repeat: no-repeat !important;
-  background-position: center !important;
-  background-size: 100% 100% !important;
-  box-shadow: none !important;
-  border-radius: 999px !important;
-}
-
-html[data-theme-style="skeuo"] .changes-filter .pane-btn.is-on,
-html[data-theme-style="skeuo"] .pane-btn--ghost.is-on:not(.release-platform-toggle > .pane-btn) {
-  background: color-mix(in srgb, #fff 62%, var(--skeuo-soft)) !important;
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--text) 10%, transparent),
-    inset -1px -1px 4px color-mix(in srgb, #fff 65%, transparent) !important;
-}
-
-html[data-theme-style="skeuo"] .tab {
-  border: none;
-  border-radius: 10px;
-  height: 1.85rem;
-  background: transparent;
-  box-shadow: none;
-}
-
-html[data-theme-style="skeuo"] .tab:hover:not(:disabled) {
-  background: color-mix(in srgb, #fff 42%, transparent);
-  box-shadow:
-    1px 1px 3px color-mix(in srgb, var(--text) 6%, transparent),
-    -1px -1px 3px color-mix(in srgb, #fff 50%, transparent);
-}
-
-html[data-theme-style="skeuo"] .tab.active {
-  background: color-mix(in srgb, #fff 55%, var(--skeuo-soft));
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--text) 10%, transparent),
-    inset -1px -1px 4px color-mix(in srgb, #fff 65%, transparent);
-}
-
-/* Theme-tinted scrollbars */
-html[data-theme-style="skeuo"] *::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
-}
-
-html[data-theme-style="skeuo"] *::-webkit-scrollbar-track {
-  background: color-mix(in srgb, var(--skeuo-soft) 70%, transparent);
-  border-radius: 999px;
-}
-
-html[data-theme-style="skeuo"] *::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--accent) 40%, #a8bdb2);
-  border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-
-html[data-theme-style="skeuo"] *::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--accent) 55%, #8fafa0);
-  background-clip: padding-box;
-}
-
-html[data-theme-style="skeuo"] .overview-bar--skeuo {
-  width: 70%;
-  max-width: 1.1rem;
-  border-radius: 12px 12px 8px 8px;
-  background: color-mix(in srgb, var(--surface) 85%, var(--text));
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--text) 12%, transparent),
-    inset -2px -2px 4px color-mix(in srgb, #fff 65%, transparent);
-  padding: 3px;
-}
-
-html[data-theme-style="skeuo"] .overview-bar-thumb {
-  border-radius: 10px 10px 6px 6px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 55%, #fff),
-    var(--accent) 52%,
-    color-mix(in srgb, var(--accent) 70%, #2c3834)
-  );
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 40%, transparent);
-}
-
-html[data-theme-style="skeuo"] .overview-hbar-track {
-  height: 10px;
-  border-radius: 999px;
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--text) 10%, transparent),
-    inset -1px -1px 4px color-mix(in srgb, #fff 65%, transparent);
-}
-
-html[data-theme-style="skeuo"] .overview-hbar-track > i {
-  border-radius: 999px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, #fff), var(--accent));
-}
-
-html[data-theme-style="skeuo"] .overview-calendar-cell {
-  border-radius: 6px;
-  box-shadow:
-    1px 1px 3px color-mix(in srgb, var(--text) 8%, transparent),
-    -1px -1px 2px color-mix(in srgb, #fff 60%, transparent);
-}
-
-html[data-theme-style="skeuo"] .overview-heat-bar {
-  height: 10px;
-  border-radius: 999px;
-  box-shadow:
-    inset 2px 2px 4px color-mix(in srgb, var(--text) 10%, transparent),
-    inset -1px -1px 3px color-mix(in srgb, #fff 60%, transparent);
-}
-
-html[data-theme-style="skeuo"] .overview-heat-bar > i {
-  border-radius: 999px;
-  background: linear-gradient(90deg, #8fbfad, var(--accent));
-}
-
-/* ——— FANTASY — real asset skins ——— */
+/* ——— FANTASY — real asset skins (paths via --skin-* / applyPrefs) ——— */
 html[data-theme-style="fantasy"] {
-  --fantasy-bg: url("/theme/fantasy-bg.png");
-  --fantasy-frame-glass: url("/theme/fantasy-frame-glass.png");
-  --fantasy-frame-parchment: url("/theme/fantasy-frame-parchment.png");
-  --fantasy-btn: url("/theme/fantasy-btn.png");
+  --fantasy-bg: var(--skin-bg, url("/theme/fantasy/bg.png"));
+  --fantasy-frame-glass: var(--skin-panel, url("/theme/fantasy/panel.png"));
+  --fantasy-frame-parchment: var(
+    --skin-parchment,
+    url("/theme/fantasy/parchment.png")
+  );
+  --fantasy-btn: var(--skin-btn, url("/theme/fantasy/btn.png"));
 }
 
 html[data-theme-style="fantasy"],
@@ -9555,6 +9298,28 @@ html[data-theme-style="fantasy"] body::before {
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
+}
+
+/* Settings uses the same fantasy backdrop art as the page. */
+html[data-theme-style="fantasy"] .modal.settings-shell,
+html[data-theme-style="fantasy"] .settings-modal.settings-shell {
+  background-color: #070e1c !important;
+  background-image: var(--fantasy-bg) !important;
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-theme-style="fantasy"] .settings-shell-head,
+html[data-theme-style="fantasy"] .settings-nav {
+  background: color-mix(in srgb, #121c36 42%, transparent);
+  border-color: color-mix(in srgb, #e0c097 18%, transparent);
+}
+
+html[data-theme-style="fantasy"] .settings-pane {
+  background: transparent;
 }
 
 html[data-theme-style="fantasy"] #root,
@@ -9578,7 +9343,7 @@ html[data-scheme="dark"][data-theme-style="fantasy"] .welcome {
   opacity: 0.18;
 }
 
-/* Panels: cutout only — no solid fill (fill shows through alpha as black edges) */
+/* Panels: frame painting owned by themeSkins.css (::after cutout). */
 html[data-theme-style="fantasy"] .welcome-card,
 html[data-theme-style="fantasy"] .welcome.has-wallpaper .welcome-card,
 html[data-theme-style="fantasy"] .diff-panel,
@@ -9588,21 +9353,22 @@ html[data-theme-style="fantasy"] .extra-pane-prefs-card {
   border: none !important;
   border-radius: 0 !important;
   overflow: visible !important;
-  background-color: transparent !important;
-  background-image: var(--fantasy-frame-glass) !important;
-  background-size: 100% 100% !important;
-  background-position: center !important;
-  background-repeat: no-repeat !important;
+  background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
 }
 
-html[data-theme-style="fantasy"] .welcome-terminal,
-html[data-theme-style="fantasy"] .welcome .terminal,
-html[data-theme-style="fantasy"] .welcome .terminal-header,
-html[data-theme-style="fantasy"] .welcome .terminal-body,
-html[data-theme-style="fantasy"] .welcome .terminal-input,
+html[data-theme-style="fantasy"] .welcome.has-wallpaper .welcome-wallpaper {
+  background: #070e1c;
+}
+
+html[data-theme-style="fantasy"] .welcome.has-wallpaper .welcome-scrim {
+  background: #070e1c;
+  /* Keep user slider; only swap tint for fantasy night underlay. */
+  opacity: var(--wallpaper-load-scrim, 0.22);
+}
+
 html[data-theme-style="fantasy"] .recent-open,
 html[data-theme-style="fantasy"] .recent-remove,
 html[data-theme-style="fantasy"] .welcome-actions button:not(.primary) {
@@ -9613,23 +9379,44 @@ html[data-theme-style="fantasy"] .welcome-actions button:not(.primary) {
   box-shadow: none !important;
 }
 
-html[data-theme-style="fantasy"] .welcome .terminal {
+html[data-theme-style="fantasy"] .welcome .terminal,
+html[data-theme-style="fantasy"] .welcome-terminal .terminal {
+  background: color-mix(in srgb, #0a1224 88%, #1a2744) !important;
   border-top-color: color-mix(in srgb, #e0c097 28%, transparent);
+  color: #e8f0ff !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+
+html[data-theme-style="fantasy"] .welcome .terminal-header,
+html[data-theme-style="fantasy"] .welcome .terminal-input {
+  background: color-mix(in srgb, #121a30 90%, #243356) !important;
+  border-color: color-mix(in srgb, #e0c097 16%, transparent);
+  color: #e8f0ff;
+  backdrop-filter: none !important;
+}
+
+html[data-theme-style="fantasy"] .welcome .terminal-body {
+  background: transparent !important;
+  color: #e8f0ff !important;
+  text-shadow: none !important;
+  filter: none !important;
 }
 
 html[data-theme-style="fantasy"] button.primary,
 html[data-theme-style="fantasy"] .pane-btn--primary {
   border: none;
-  color: #f4fbff;
-  text-shadow: 0 1px 2px rgba(0, 24, 48, 0.65);
+  color: var(--skin-btn-ink, #f4fbff);
+  text-shadow: none;
   background-color: transparent;
-  background-image: var(--fantasy-btn);
+  background-image: var(--skin-btn, var(--fantasy-btn));
   background-repeat: no-repeat;
   background-position: center;
   background-size: 100% 100%;
-  box-shadow: 0 0 16px rgba(79, 209, 197, 0.28);
-  min-height: 2.15rem;
-  padding: 0.55rem 1.35rem;
+  box-shadow: none;
+  min-height: 0;
+  padding: 0.35rem 0.65rem;
 }
 
 html[data-theme-style="fantasy"] button.primary:hover:not(:disabled),
@@ -9640,8 +9427,6 @@ html[data-theme-style="fantasy"] .pane-btn--primary:hover:not(:disabled) {
 
 /* Keep overview rows sharing the same content width */
 html[data-theme-style="fantasy"] .overview-pane {
-  padding-right: 1.05rem;
-  padding-left: 0.95rem;
   box-sizing: border-box;
 }
 
@@ -9676,19 +9461,12 @@ html[data-theme-style="fantasy"] .overview-chart-card > * {
   z-index: 1;
 }
 
-/* Card frame — stats + glass charts */
+/* Card frame — stats + glass charts (frame/padding owned by themeSkins.css) */
 html[data-theme-style="fantasy"] .overview-stat--crystal,
 html[data-theme-style="fantasy"] .overview-chart-card--crystal,
 html[data-theme-style="fantasy"] .overview-chart-card--glass {
-  padding: 1.05rem 1.15rem 1.1rem;
-  min-height: 5.6rem;
   color: #eaf6ff;
-  background-image: var(--fantasy-frame-glass) !important;
-  background-color: transparent !important;
-}
-
-html[data-theme-style="fantasy"] .overview-stat--crystal {
-  padding-right: 2.85rem;
+  background: transparent !important;
 }
 
 html[data-theme-style="fantasy"] .overview-stat--crystal .overview-stat-label,
@@ -9715,11 +9493,8 @@ html[data-theme-style="fantasy"] .overview-chart-card--glass h5 {
  * transparent pixels as a fake "black rectangle border".
  */
 html[data-theme-style="fantasy"] .overview-chart-card--parchment {
-  padding: 1.35rem 1.45rem 1.3rem;
-  color: #2a2116;
-  background-color: transparent !important;
-  background-image: var(--fantasy-frame-parchment) !important;
-  background-size: 100% 100% !important;
+  color: #eaf6ff;
+  background: transparent !important;
   overflow: visible !important;
   border-radius: 0 !important;
   box-shadow: none !important;
@@ -9729,12 +9504,12 @@ html[data-theme-style="fantasy"] .overview-chart-card--parchment h5,
 html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-hbar-meta,
 html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-heat-name,
 html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-branch-meta strong {
-  color: #2a2116;
+  color: #eaf6ff;
 }
 
 html[data-theme-style="fantasy"] .overview-chart-card--parchment .muted,
 html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-branch-meta .muted {
-  color: #6a5740 !important;
+  color: #9eb6d8 !important;
 }
 
 html[data-theme-style="fantasy"] .overview-branch-rail > i {
@@ -10107,13 +9882,15 @@ html[data-theme-style="fantasy"] .file-list li.active {
   background: color-mix(in srgb, var(--accent) 18%, transparent) !important;
 }
 
-/* Terminal: fully clear fill so page backdrop shows */
+/* Terminal: opaque dark panel so log stays sharp over fantasy backdrop */
 html[data-theme-style="fantasy"] .terminal,
 html[data-theme-style="fantasy"] .terminal-embedded {
-  background: transparent !important;
+  background: color-mix(in srgb, #0a1224 90%, #1a2744) !important;
   border-top: 1px solid color-mix(in srgb, #e0c097 22%, transparent);
+  color: #e8f0ff !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  filter: none !important;
   box-shadow: none !important;
 }
 
@@ -10121,8 +9898,9 @@ html[data-theme-style="fantasy"] .terminal-header,
 html[data-theme-style="fantasy"] .terminal-input,
 html[data-theme-style="fantasy"] .terminal.has-wallpaper .terminal-header,
 html[data-theme-style="fantasy"] .terminal.has-wallpaper .terminal-input {
-  background: transparent !important;
+  background: color-mix(in srgb, #121a30 92%, #243356) !important;
   border-color: color-mix(in srgb, #e0c097 16%, transparent);
+  color: #e8f0ff;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -10130,6 +9908,9 @@ html[data-theme-style="fantasy"] .terminal.has-wallpaper .terminal-input {
 html[data-theme-style="fantasy"] .terminal-body,
 html[data-theme-style="fantasy"] .terminal.has-wallpaper .terminal-body {
   background: transparent !important;
+  color: #e8f0ff !important;
+  text-shadow: none !important;
+  filter: none !important;
 }
 
 html[data-theme-style="fantasy"] .terminal-wallpaper,
@@ -10144,6 +9925,6 @@ html[data-theme-style="fantasy"] .overview-chart-card--crystal,
 html[data-theme-style="fantasy"] .overview-chart-card--glass {
   background-size: 100% 100%;
   background-position: center;
-  border-radius: 8px;
+  border-radius: 0;
 }
 

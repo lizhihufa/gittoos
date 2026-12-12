@@ -5,8 +5,8 @@ title 青枝打包工具
 
 echo ========================================
 echo   青枝打包工具
+echo   - Windows 轻量包 / 完整包（可同时打）
 echo   - 一键打包 Windows + Linux
-echo   - 也可单独打 Windows 或 Linux
 echo   - 清理构建缓存 / 版本号同步
 echo ========================================
 echo.
@@ -32,10 +32,12 @@ if not exist "node_modules\" (
 echo 正在启动网页端打包工具…
 echo.
 echo 浏览器打开后：
-echo   - 主按钮：一键打包 Windows + Linux
+echo   - 可选 Windows 包类型：轻量 / 完整 / 轻量+完整
+echo       轻量：*-setup-light.exe（安装时自动下载并静默装 WebView2）
+echo       完整：*-setup-full.exe（内嵌 WebView2，安装时静默安装）
+echo   - 主按钮：按所选类型打包，并可带上 Linux
 echo       Windows → src-tauri\target\release\bundle\nsis\
 echo       Linux   → src-tauri\target\release\bundle\deb\qingzhi_*.deb
-echo   - 也可点「仅 Windows」或「仅 Linux」
 echo   - 清理缓存会删掉 target 与 dist
 echo.
 echo Linux 依赖 WSL（Ubuntu）内已装 Rust / Node / webkit。

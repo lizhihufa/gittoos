@@ -1,0 +1,1009 @@
+/* ============================================================
+ * Shared cutout skins: tech / inkwash / cyberpunk / fantasy
+ * Assets live in /theme/{id}/ — never put opaque fill behind alpha.
+ * ============================================================ */
+
+/* —— Per-theme underlay + readable ink (tuned to 2026-12 cutouts) —— */
+html[data-theme-style="tech"] {
+  --skin-underlay: #0a2030;
+  --skin-card-ink: #eaf6ff;
+  --skin-card-muted: #9bbfd4;
+  /* parchment falls back to card-lg (dark glass) */
+  --skin-parchment-ink: #eaf6ff;
+  --skin-parchment-muted: #9bbfd4;
+  --skin-btn-ink: #e8f7ff;
+  --skin-terminal: #07141e;
+  --skin-terminal-text: #d7eaf8;
+}
+
+html[data-theme-style="cyberpunk"] {
+  --skin-underlay: #110d2d;
+  --skin-card-ink: #eef6ff;
+  --skin-card-muted: #a8a3d0;
+  --skin-parchment-ink: #eef6ff;
+  --skin-parchment-muted: #a8a3d0;
+  --skin-btn-ink: #e8f7ff;
+  --skin-terminal: #0a0818;
+  --skin-terminal-text: #e6f4ff;
+}
+
+html[data-theme-style="inkwash"] {
+  --skin-underlay: #e5e3dc;
+  --skin-card-ink: #2a2e2c;
+  --skin-card-muted: #5f6b64;
+  --skin-parchment-ink: #2a2e2c;
+  --skin-parchment-muted: #6e7a74;
+  --skin-btn-ink: #2a211c;
+  --skin-terminal: #1a1f1c;
+  --skin-terminal-text: #e8efe6;
+}
+
+html[data-theme-style="fantasy"] {
+  --skin-underlay: #0f1630;
+  --skin-card-ink: #eaf6ff;
+  --skin-card-muted: #9eb6d8;
+  /* parchment falls back to card-lg (crystal / nebula) */
+  --skin-parchment-ink: #eaf6ff;
+  --skin-parchment-muted: #9eb6d8;
+  --skin-btn-ink: #f4fbff;
+  --skin-terminal: #0a1224;
+  --skin-terminal-text: #e8f0ff;
+}
+
+/* Fallbacks when JS vars not yet applied */
+html[data-theme-style="tech"] {
+  --skin-bg: url("/theme/tech/bg.png?v=20261211d");
+  --skin-card: url("/theme/tech/card-lg.png?v=20261211d");
+  --skin-card-sm: url("/theme/tech/card-sm.png?v=20261211d");
+  --skin-panel: url("/theme/tech/panel.png?v=20261211d");
+  --skin-parchment: url("/theme/tech/parchment.png?v=20261211d");
+  --skin-btn: url("/theme/tech/btn.png?v=20261211d");
+  --skin-btn-wide: url("/theme/tech/btn-wide.png?v=20261211d");
+}
+html[data-theme-style="cyberpunk"] {
+  --skin-bg: url("/theme/cyberpunk/bg.png?v=20261211d");
+  --skin-card: url("/theme/cyberpunk/card-lg.png?v=20261211d");
+  --skin-card-sm: url("/theme/cyberpunk/card-sm.png?v=20261211d");
+  --skin-panel: url("/theme/cyberpunk/panel.png?v=20261211d");
+  --skin-parchment: url("/theme/cyberpunk/parchment.png?v=20261211d");
+  --skin-btn: url("/theme/cyberpunk/btn.png?v=20261211d");
+  --skin-btn-wide: url("/theme/cyberpunk/btn-wide.png?v=20261211d");
+}
+html[data-theme-style="inkwash"] {
+  --skin-bg: url("/theme/inkwash/bg.png?v=20261211d");
+  --skin-card: url("/theme/inkwash/card-lg.png?v=20261211d");
+  --skin-card-sm: url("/theme/inkwash/card-sm.png?v=20261211d");
+  --skin-panel: url("/theme/inkwash/panel.png?v=20261211d");
+  --skin-parchment: url("/theme/inkwash/parchment.png?v=20261211d");
+  --skin-btn: url("/theme/inkwash/btn.png?v=20261211d");
+  --skin-btn-wide: url("/theme/inkwash/btn-wide.png?v=20261211d");
+}
+html[data-theme-style="fantasy"] {
+  --skin-bg: url("/theme/fantasy/bg.png?v=20261211d");
+  --skin-card: url("/theme/fantasy/card-lg.png?v=20261211d");
+  --skin-card-sm: url("/theme/fantasy/card-sm.png?v=20261211d");
+  --skin-panel: url("/theme/fantasy/panel.png?v=20261211d");
+  --skin-parchment: url("/theme/fantasy/parchment.png?v=20261211d");
+  --skin-btn: url("/theme/fantasy/btn.png?v=20261211d");
+  --skin-btn-wide: url("/theme/fantasy/btn-wide.png?v=20261211d");
+}
+
+/* —— Page backdrop —— */
+html[data-theme-style="tech"],
+html[data-theme-style="cyberpunk"],
+html[data-theme-style="inkwash"],
+html[data-theme-style="fantasy"],
+html[data-theme-style="tech"] body,
+html[data-theme-style="cyberpunk"] body,
+html[data-theme-style="inkwash"] body,
+html[data-theme-style="fantasy"] body {
+  background-color: var(--skin-underlay) !important;
+  background-image: none !important;
+}
+
+html[data-theme-style="tech"] body::before,
+html[data-theme-style="cyberpunk"] body::before,
+html[data-theme-style="inkwash"] body::before,
+html[data-theme-style="fantasy"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: var(--skin-underlay);
+  background-image: var(--skin-bg);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+html[data-theme-style="tech"] #root,
+html[data-theme-style="cyberpunk"] #root,
+html[data-theme-style="inkwash"] #root,
+html[data-theme-style="fantasy"] #root,
+html[data-theme-style="tech"] .app,
+html[data-theme-style="cyberpunk"] .app,
+html[data-theme-style="inkwash"] .app,
+html[data-theme-style="fantasy"] .app {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+}
+
+html[data-theme-style="tech"] .welcome,
+html[data-theme-style="cyberpunk"] .welcome,
+html[data-theme-style="inkwash"] .welcome,
+html[data-theme-style="fantasy"] .welcome,
+html[data-scheme="dark"][data-theme-style="tech"] .welcome,
+html[data-scheme="dark"][data-theme-style="cyberpunk"] .welcome,
+html[data-scheme="dark"][data-theme-style="fantasy"] .welcome,
+html[data-scheme="light"][data-theme-style="inkwash"] .welcome {
+  background: transparent !important;
+}
+
+/* Clear chrome so backdrop shows through */
+html[data-theme-style="tech"] .overview-pane,
+html[data-theme-style="cyberpunk"] .overview-pane,
+html[data-theme-style="inkwash"] .overview-pane,
+html[data-theme-style="fantasy"] .overview-pane,
+html[data-theme-style="tech"] .extra-pane,
+html[data-theme-style="cyberpunk"] .extra-pane,
+html[data-theme-style="inkwash"] .extra-pane,
+html[data-theme-style="fantasy"] .extra-pane,
+html[data-theme-style="tech"] .extra,
+html[data-theme-style="cyberpunk"] .extra,
+html[data-theme-style="inkwash"] .extra,
+html[data-theme-style="fantasy"] .extra,
+html[data-theme-style="tech"] .panel,
+html[data-theme-style="cyberpunk"] .panel,
+html[data-theme-style="inkwash"] .panel,
+html[data-theme-style="fantasy"] .panel,
+html[data-theme-style="tech"] .split-pane,
+html[data-theme-style="cyberpunk"] .split-pane,
+html[data-theme-style="inkwash"] .split-pane,
+html[data-theme-style="fantasy"] .split-pane,
+html[data-theme-style="tech"] .main,
+html[data-theme-style="cyberpunk"] .main,
+html[data-theme-style="inkwash"] .main,
+html[data-theme-style="fantasy"] .main,
+html[data-theme-style="tech"] .sidebar-scroll,
+html[data-theme-style="cyberpunk"] .sidebar-scroll,
+html[data-theme-style="inkwash"] .sidebar-scroll,
+html[data-theme-style="fantasy"] .sidebar-scroll,
+html[data-theme-style="tech"] .toolbar,
+html[data-theme-style="cyberpunk"] .toolbar,
+html[data-theme-style="inkwash"] .toolbar,
+html[data-theme-style="fantasy"] .toolbar,
+html[data-theme-style="tech"] .tabs,
+html[data-theme-style="cyberpunk"] .tabs,
+html[data-theme-style="inkwash"] .tabs,
+html[data-theme-style="fantasy"] .tabs,
+html[data-theme-style="tech"] .commit-panel,
+html[data-theme-style="cyberpunk"] .commit-panel,
+html[data-theme-style="inkwash"] .commit-panel,
+html[data-theme-style="fantasy"] .commit-panel,
+html[data-theme-style="tech"] .window-chrome,
+html[data-theme-style="cyberpunk"] .window-chrome,
+html[data-theme-style="inkwash"] .window-chrome,
+html[data-theme-style="fantasy"] .window-chrome,
+html[data-theme-style="tech"] .panel-header,
+html[data-theme-style="cyberpunk"] .panel-header,
+html[data-theme-style="inkwash"] .panel-header,
+html[data-theme-style="fantasy"] .panel-header,
+html[data-theme-style="tech"] .group-header,
+html[data-theme-style="cyberpunk"] .group-header,
+html[data-theme-style="inkwash"] .group-header,
+html[data-theme-style="fantasy"] .group-header {
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-theme-style="tech"] .sidebar,
+html[data-theme-style="cyberpunk"] .sidebar,
+html[data-theme-style="inkwash"] .sidebar,
+html[data-theme-style="fantasy"] .sidebar {
+  background: color-mix(in srgb, var(--skin-underlay) 35%, transparent) !important;
+  border-right-color: color-mix(in srgb, var(--line) 55%, transparent);
+  backdrop-filter: none !important;
+}
+
+/* —— Cutout panels / cards —— */
+/* Geometry matches 青枝; skins only paint frames / colors. */
+html[data-theme-style="tech"],
+html[data-theme-style="cyberpunk"],
+html[data-theme-style="inkwash"],
+html[data-theme-style="fantasy"] {
+  --skin-panel-pad-y: 1.9rem;
+  --skin-panel-pad-x: 1.9rem;
+  --skin-welcome-width: min(520px, 100%);
+  --skin-stat-pad-y: 1.25rem;
+  --skin-stat-pad-x: 1.3rem;
+  --skin-stat-min-h: 0;
+  --skin-chart-pad-y: 1.35rem;
+  --skin-chart-pad-x: 1.4rem;
+  --skin-chart-min-h: 8.5rem;
+  --skin-parchment-pad-y: 1.35rem;
+  --skin-parchment-pad-x: 1.4rem;
+  --skin-overview-gap: 0.75rem;
+  --skin-overview-row-gap: 1rem;
+  --skin-frame-outset-y: 0%;
+  --skin-frame-outset-x: 0%;
+}
+
+/*
+ * Glass / panel frames: paint on ::after so the cutout ALWAYS covers the
+ * full content box (avoids a tiny centered frame with content outside).
+ */
+html[data-theme-style="tech"] .welcome-card,
+html[data-theme-style="cyberpunk"] .welcome-card,
+html[data-theme-style="inkwash"] .welcome-card,
+html[data-theme-style="fantasy"] .welcome-card,
+html[data-theme-style="tech"] .welcome.has-wallpaper .welcome-card,
+html[data-theme-style="cyberpunk"] .welcome.has-wallpaper .welcome-card,
+html[data-theme-style="inkwash"] .welcome.has-wallpaper .welcome-card,
+html[data-theme-style="fantasy"] .welcome.has-wallpaper .welcome-card,
+html[data-theme-style="tech"] .diff-panel,
+html[data-theme-style="cyberpunk"] .diff-panel,
+html[data-theme-style="inkwash"] .diff-panel,
+html[data-theme-style="fantasy"] .diff-panel,
+html[data-theme-style="tech"] .settings-card,
+html[data-theme-style="cyberpunk"] .settings-card,
+html[data-theme-style="inkwash"] .settings-card,
+html[data-theme-style="fantasy"] .settings-card,
+html[data-theme-style="tech"] .wallpaper-panel,
+html[data-theme-style="cyberpunk"] .wallpaper-panel,
+html[data-theme-style="inkwash"] .wallpaper-panel,
+html[data-theme-style="fantasy"] .wallpaper-panel,
+html[data-theme-style="tech"] .extra-pane-prefs-card,
+html[data-theme-style="cyberpunk"] .extra-pane-prefs-card,
+html[data-theme-style="inkwash"] .extra-pane-prefs-card,
+html[data-theme-style="fantasy"] .extra-pane-prefs-card {
+  position: relative !important;
+  isolation: isolate;
+  border: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+  background: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  color: var(--skin-card-ink);
+  padding: var(--skin-panel-pad-y) var(--skin-panel-pad-x) !important;
+  box-sizing: border-box;
+}
+
+html[data-theme-style="tech"] .welcome-card::after,
+html[data-theme-style="cyberpunk"] .welcome-card::after,
+html[data-theme-style="inkwash"] .welcome-card::after,
+html[data-theme-style="fantasy"] .welcome-card::after,
+html[data-theme-style="tech"] .welcome.has-wallpaper .welcome-card::after,
+html[data-theme-style="cyberpunk"] .welcome.has-wallpaper .welcome-card::after,
+html[data-theme-style="inkwash"] .welcome.has-wallpaper .welcome-card::after,
+html[data-theme-style="fantasy"] .welcome.has-wallpaper .welcome-card::after,
+html[data-theme-style="tech"] .diff-panel::after,
+html[data-theme-style="cyberpunk"] .diff-panel::after,
+html[data-theme-style="inkwash"] .diff-panel::after,
+html[data-theme-style="fantasy"] .diff-panel::after,
+html[data-theme-style="tech"] .settings-card::after,
+html[data-theme-style="cyberpunk"] .settings-card::after,
+html[data-theme-style="inkwash"] .settings-card::after,
+html[data-theme-style="fantasy"] .settings-card::after,
+html[data-theme-style="tech"] .wallpaper-panel::after,
+html[data-theme-style="cyberpunk"] .wallpaper-panel::after,
+html[data-theme-style="inkwash"] .wallpaper-panel::after,
+html[data-theme-style="fantasy"] .wallpaper-panel::after,
+html[data-theme-style="tech"] .extra-pane-prefs-card::after,
+html[data-theme-style="cyberpunk"] .extra-pane-prefs-card::after,
+html[data-theme-style="inkwash"] .extra-pane-prefs-card::after,
+html[data-theme-style="fantasy"] .extra-pane-prefs-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: transparent;
+  background-image: var(--skin-panel);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+html[data-theme-style="tech"] .welcome-card > *,
+html[data-theme-style="cyberpunk"] .welcome-card > *,
+html[data-theme-style="inkwash"] .welcome-card > *,
+html[data-theme-style="fantasy"] .welcome-card > *,
+html[data-theme-style="tech"] .diff-panel > *,
+html[data-theme-style="cyberpunk"] .diff-panel > *,
+html[data-theme-style="inkwash"] .diff-panel > *,
+html[data-theme-style="fantasy"] .diff-panel > *,
+html[data-theme-style="tech"] .settings-card > *,
+html[data-theme-style="cyberpunk"] .settings-card > *,
+html[data-theme-style="inkwash"] .settings-card > *,
+html[data-theme-style="fantasy"] .settings-card > *,
+html[data-theme-style="tech"] .wallpaper-panel > *,
+html[data-theme-style="cyberpunk"] .wallpaper-panel > *,
+html[data-theme-style="inkwash"] .wallpaper-panel > *,
+html[data-theme-style="fantasy"] .wallpaper-panel > *,
+html[data-theme-style="tech"] .extra-pane-prefs-card > *,
+html[data-theme-style="cyberpunk"] .extra-pane-prefs-card > *,
+html[data-theme-style="inkwash"] .extra-pane-prefs-card > *,
+html[data-theme-style="fantasy"] .extra-pane-prefs-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-theme-style="tech"] .welcome,
+html[data-theme-style="cyberpunk"] .welcome,
+html[data-theme-style="inkwash"] .welcome,
+html[data-theme-style="fantasy"] .welcome {
+  /* Same centered card layout as 青枝; allow scroll if content is tall */
+  overflow: auto;
+}
+
+html[data-theme-style="tech"] .welcome-card,
+html[data-theme-style="cyberpunk"] .welcome-card,
+html[data-theme-style="inkwash"] .welcome-card,
+html[data-theme-style="fantasy"] .welcome-card,
+html[data-theme-style="tech"] .welcome.has-wallpaper .welcome-card,
+html[data-theme-style="cyberpunk"] .welcome.has-wallpaper .welcome-card,
+html[data-theme-style="inkwash"] .welcome.has-wallpaper .welcome-card,
+html[data-theme-style="fantasy"] .welcome.has-wallpaper .welcome-card {
+  width: var(--skin-welcome-width) !important;
+  max-width: 100%;
+}
+
+html[data-theme-style="tech"] .welcome-card .brand-mark,
+html[data-theme-style="cyberpunk"] .welcome-card .brand-mark,
+html[data-theme-style="inkwash"] .welcome-card .brand-mark,
+html[data-theme-style="fantasy"] .welcome-card .brand-mark {
+  width: 72px !important;
+  height: 72px !important;
+  margin: 0 0 0.85rem !important;
+  display: block;
+  object-fit: cover;
+}
+
+/* Wallpaper glass fill would sit under cutout and read as a hard frame. */
+html[data-theme-style="tech"] .welcome.has-wallpaper .welcome-card::before,
+html[data-theme-style="cyberpunk"] .welcome.has-wallpaper .welcome-card::before,
+html[data-theme-style="inkwash"] .welcome.has-wallpaper .welcome-card::before,
+html[data-theme-style="fantasy"] .welcome.has-wallpaper .welcome-card::before,
+html[data-theme-style="tech"] .welcome-card::before,
+html[data-theme-style="cyberpunk"] .welcome-card::before,
+html[data-theme-style="inkwash"] .welcome-card::before,
+html[data-theme-style="fantasy"] .welcome-card::before {
+  display: none !important;
+  content: none !important;
+}
+
+html[data-theme-style="tech"] .welcome-card h1,
+html[data-theme-style="cyberpunk"] .welcome-card h1,
+html[data-theme-style="inkwash"] .welcome-card h1,
+html[data-theme-style="fantasy"] .welcome-card h1,
+html[data-theme-style="tech"] .welcome-card,
+html[data-theme-style="cyberpunk"] .welcome-card,
+html[data-theme-style="inkwash"] .welcome-card,
+html[data-theme-style="fantasy"] .welcome-card {
+  color: var(--skin-card-ink);
+  text-shadow: none;
+}
+
+html[data-theme-style="tech"] .welcome-card .muted,
+html[data-theme-style="cyberpunk"] .welcome-card .muted,
+html[data-theme-style="inkwash"] .welcome-card .muted,
+html[data-theme-style="fantasy"] .welcome-card .muted,
+html[data-theme-style="tech"] .settings-card .muted,
+html[data-theme-style="cyberpunk"] .settings-card .muted,
+html[data-theme-style="inkwash"] .settings-card .muted,
+html[data-theme-style="fantasy"] .settings-card .muted {
+  color: var(--skin-card-muted) !important;
+}
+
+/* Overview: keep qingzhi scroll + spacing; only paint cutout frames */
+html[data-theme-style="tech"] .overview-pane,
+html[data-theme-style="cyberpunk"] .overview-pane,
+html[data-theme-style="inkwash"] .overview-pane,
+html[data-theme-style="fantasy"] .overview-pane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto !important;
+  padding: 0.85rem 0.9rem 1.25rem !important;
+}
+
+html[data-theme-style="tech"] .overview-grid,
+html[data-theme-style="cyberpunk"] .overview-grid,
+html[data-theme-style="inkwash"] .overview-grid,
+html[data-theme-style="fantasy"] .overview-grid {
+  gap: var(--skin-overview-gap);
+  margin-bottom: var(--skin-overview-row-gap);
+  align-items: stretch;
+}
+
+html[data-theme-style="tech"] .overview-charts,
+html[data-theme-style="cyberpunk"] .overview-charts,
+html[data-theme-style="inkwash"] .overview-charts,
+html[data-theme-style="fantasy"] .overview-charts {
+  gap: var(--skin-overview-gap);
+  margin-bottom: var(--skin-overview-row-gap);
+  align-items: stretch;
+}
+
+/* Overview framed cards — frame on ::after, content above with safe padding */
+html[data-theme-style="tech"] .overview-stat,
+html[data-theme-style="cyberpunk"] .overview-stat,
+html[data-theme-style="inkwash"] .overview-stat,
+html[data-theme-style="fantasy"] .overview-stat,
+html[data-theme-style="tech"] .overview-chart-card,
+html[data-theme-style="cyberpunk"] .overview-chart-card,
+html[data-theme-style="inkwash"] .overview-chart-card,
+html[data-theme-style="fantasy"] .overview-chart-card {
+  position: relative !important;
+  isolation: isolate;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: none !important;
+  border-radius: 0 !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-image: none !important;
+  overflow: visible !important;
+  color: var(--skin-card-ink);
+}
+
+html[data-theme-style="tech"] .overview-stat::after,
+html[data-theme-style="cyberpunk"] .overview-stat::after,
+html[data-theme-style="inkwash"] .overview-stat::after,
+html[data-theme-style="fantasy"] .overview-stat::after,
+html[data-theme-style="tech"] .overview-chart-card::after,
+html[data-theme-style="cyberpunk"] .overview-chart-card::after,
+html[data-theme-style="inkwash"] .overview-chart-card::after,
+html[data-theme-style="fantasy"] .overview-chart-card::after {
+  content: "";
+  position: absolute;
+  /* Expand past the content box so neon/ornament edges sit closer together */
+  top: calc(var(--skin-frame-outset-y) * -1);
+  right: calc(var(--skin-frame-outset-x) * -1);
+  bottom: calc(var(--skin-frame-outset-y) * -1);
+  left: calc(var(--skin-frame-outset-x) * -1);
+  z-index: 0;
+  pointer-events: none;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  background-color: transparent;
+}
+
+html[data-theme-style="tech"] .overview-stat > *,
+html[data-theme-style="cyberpunk"] .overview-stat > *,
+html[data-theme-style="inkwash"] .overview-stat > *,
+html[data-theme-style="fantasy"] .overview-stat > *,
+html[data-theme-style="tech"] .overview-chart-card > *,
+html[data-theme-style="cyberpunk"] .overview-chart-card > *,
+html[data-theme-style="inkwash"] .overview-chart-card > *,
+html[data-theme-style="fantasy"] .overview-chart-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-theme-style="tech"] .overview-stat--crystal,
+html[data-theme-style="cyberpunk"] .overview-stat--crystal,
+html[data-theme-style="inkwash"] .overview-stat--crystal,
+html[data-theme-style="fantasy"] .overview-stat--crystal {
+  padding: var(--skin-stat-pad-y) var(--skin-stat-pad-x) !important;
+  min-height: auto !important;
+  color: var(--skin-card-ink);
+}
+
+html[data-theme-style="tech"] .overview-stat--crystal::after,
+html[data-theme-style="cyberpunk"] .overview-stat--crystal::after,
+html[data-theme-style="inkwash"] .overview-stat--crystal::after,
+html[data-theme-style="fantasy"] .overview-stat--crystal::after {
+  background-image: var(--skin-card-sm);
+}
+
+html[data-theme-style="tech"] .overview-chart-card--crystal,
+html[data-theme-style="cyberpunk"] .overview-chart-card--crystal,
+html[data-theme-style="inkwash"] .overview-chart-card--crystal,
+html[data-theme-style="fantasy"] .overview-chart-card--crystal,
+html[data-theme-style="tech"] .overview-chart-card--glass,
+html[data-theme-style="cyberpunk"] .overview-chart-card--glass,
+html[data-theme-style="inkwash"] .overview-chart-card--glass,
+html[data-theme-style="fantasy"] .overview-chart-card--glass {
+  padding: var(--skin-chart-pad-y) var(--skin-chart-pad-x) !important;
+  min-height: var(--skin-chart-min-h) !important;
+  color: var(--skin-card-ink);
+}
+
+html[data-theme-style="tech"] .overview-chart-card--crystal::after,
+html[data-theme-style="cyberpunk"] .overview-chart-card--crystal::after,
+html[data-theme-style="inkwash"] .overview-chart-card--crystal::after,
+html[data-theme-style="fantasy"] .overview-chart-card--crystal::after,
+html[data-theme-style="tech"] .overview-chart-card--glass::after,
+html[data-theme-style="cyberpunk"] .overview-chart-card--glass::after,
+html[data-theme-style="inkwash"] .overview-chart-card--glass::after,
+html[data-theme-style="fantasy"] .overview-chart-card--glass::after {
+  background-image: var(--skin-card);
+}
+
+html[data-theme-style="tech"] .overview-stat--crystal .overview-stat-label,
+html[data-theme-style="cyberpunk"] .overview-stat--crystal .overview-stat-label,
+html[data-theme-style="inkwash"] .overview-stat--crystal .overview-stat-label,
+html[data-theme-style="fantasy"] .overview-stat--crystal .overview-stat-label,
+html[data-theme-style="tech"] .overview-stat--crystal .muted,
+html[data-theme-style="cyberpunk"] .overview-stat--crystal .muted,
+html[data-theme-style="inkwash"] .overview-stat--crystal .muted,
+html[data-theme-style="fantasy"] .overview-stat--crystal .muted,
+html[data-theme-style="tech"] .overview-chart-card--glass h5,
+html[data-theme-style="cyberpunk"] .overview-chart-card--glass h5,
+html[data-theme-style="inkwash"] .overview-chart-card--glass h5,
+html[data-theme-style="fantasy"] .overview-chart-card--glass h5,
+html[data-theme-style="tech"] .overview-chart-card--crystal h5,
+html[data-theme-style="cyberpunk"] .overview-chart-card--crystal h5,
+html[data-theme-style="inkwash"] .overview-chart-card--crystal h5,
+html[data-theme-style="fantasy"] .overview-chart-card--crystal h5,
+html[data-theme-style="tech"] .overview-chart-card--glass .muted,
+html[data-theme-style="cyberpunk"] .overview-chart-card--glass .muted,
+html[data-theme-style="inkwash"] .overview-chart-card--glass .muted,
+html[data-theme-style="fantasy"] .overview-chart-card--glass .muted {
+  color: var(--skin-card-muted) !important;
+  text-shadow: none;
+}
+
+html[data-theme-style="tech"] .overview-stat--crystal .overview-stat-value,
+html[data-theme-style="cyberpunk"] .overview-stat--crystal .overview-stat-value,
+html[data-theme-style="inkwash"] .overview-stat--crystal .overview-stat-value,
+html[data-theme-style="fantasy"] .overview-stat--crystal .overview-stat-value {
+  color: var(--skin-card-ink);
+  text-shadow: none;
+  font-weight: 700;
+}
+
+/* Parchment charts — ink depends on theme (light vs dark parchment) */
+html[data-theme-style="tech"] .overview-chart-card--parchment,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment {
+  padding: var(--skin-parchment-pad-y) var(--skin-parchment-pad-x) !important;
+  min-height: var(--skin-chart-min-h) !important;
+  color: var(--skin-parchment-ink);
+  background: transparent !important;
+  background-image: none !important;
+  overflow: visible !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-theme-style="tech"] .overview-chart-card--parchment::after,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment::after,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment::after,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment::after {
+  background-image: var(--skin-parchment);
+}
+
+html[data-theme-style="tech"] .overview-chart-card--parchment h5,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment h5,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment h5,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment h5,
+html[data-theme-style="tech"] .overview-chart-card--parchment .overview-hbar-meta,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment .overview-hbar-meta,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment .overview-hbar-meta,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-hbar-meta,
+html[data-theme-style="tech"] .overview-chart-card--parchment .overview-heat-name,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment .overview-heat-name,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment .overview-heat-name,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-heat-name,
+html[data-theme-style="tech"] .overview-chart-card--parchment .overview-branch-meta strong,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment .overview-branch-meta strong,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment .overview-branch-meta strong,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-branch-meta strong {
+  color: var(--skin-parchment-ink) !important;
+}
+
+html[data-theme-style="tech"] .overview-chart-card--parchment .muted,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment .muted,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment .muted,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment .muted {
+  color: var(--skin-parchment-muted) !important;
+}
+
+/* Primary buttons — asset pill + high-contrast label */
+html[data-theme-style="tech"] button.primary,
+html[data-theme-style="cyberpunk"] button.primary,
+html[data-theme-style="inkwash"] button.primary,
+html[data-theme-style="fantasy"] button.primary,
+html[data-theme-style="tech"] .pane-btn--primary,
+html[data-theme-style="cyberpunk"] .pane-btn--primary,
+html[data-theme-style="inkwash"] .pane-btn--primary,
+html[data-theme-style="fantasy"] .pane-btn--primary,
+html[data-theme-style="tech"] .commit-actions .primary,
+html[data-theme-style="cyberpunk"] .commit-actions .primary,
+html[data-theme-style="inkwash"] .commit-actions .primary,
+html[data-theme-style="fantasy"] .commit-actions .primary {
+  border: none !important;
+  color: var(--skin-btn-ink) !important;
+  text-shadow: none;
+  background-color: transparent !important;
+  background-image: var(--skin-btn) !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: 100% 100% !important;
+  box-shadow: none !important;
+  /* Same control size as 青枝 — don't let asset frames enlarge buttons */
+  min-height: 0 !important;
+  padding: 0.35rem 0.65rem !important;
+  font-weight: 650;
+}
+
+html[data-theme-style="tech"] button.primary:hover:not(:disabled),
+html[data-theme-style="cyberpunk"] button.primary:hover:not(:disabled),
+html[data-theme-style="inkwash"] button.primary:hover:not(:disabled),
+html[data-theme-style="fantasy"] button.primary:hover:not(:disabled),
+html[data-theme-style="tech"] .pane-btn--primary:hover:not(:disabled),
+html[data-theme-style="cyberpunk"] .pane-btn--primary:hover:not(:disabled),
+html[data-theme-style="inkwash"] .pane-btn--primary:hover:not(:disabled),
+html[data-theme-style="fantasy"] .pane-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background-color: transparent !important;
+  color: var(--skin-btn-ink) !important;
+}
+
+/* Full-width actions (settings reset, etc.) — 宽按钮 cutout */
+html[data-theme-style="tech"] button.btn-wide,
+html[data-theme-style="cyberpunk"] button.btn-wide,
+html[data-theme-style="inkwash"] button.btn-wide,
+html[data-theme-style="fantasy"] button.btn-wide,
+html[data-theme-style="tech"] button.primary.btn-wide,
+html[data-theme-style="cyberpunk"] button.primary.btn-wide,
+html[data-theme-style="inkwash"] button.primary.btn-wide,
+html[data-theme-style="fantasy"] button.primary.btn-wide,
+html[data-theme-style="tech"] button.danger.btn-wide,
+html[data-theme-style="cyberpunk"] button.danger.btn-wide,
+html[data-theme-style="inkwash"] button.danger.btn-wide,
+html[data-theme-style="fantasy"] button.danger.btn-wide,
+html[data-theme-style="tech"] .pane-btn.btn-wide,
+html[data-theme-style="cyberpunk"] .pane-btn.btn-wide,
+html[data-theme-style="inkwash"] .pane-btn.btn-wide,
+html[data-theme-style="fantasy"] .pane-btn.btn-wide {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  border: none !important;
+  border-radius: 0 !important;
+  color: var(--skin-btn-ink) !important;
+  text-shadow: none;
+  background-color: transparent !important;
+  background-image: var(--skin-btn-wide) !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: 100% 100% !important;
+  box-shadow: none !important;
+  min-height: 2.4rem !important;
+  padding: 0.55rem 1.1rem !important;
+  font-weight: 700;
+  text-align: center;
+}
+
+html[data-theme-style="tech"] button.btn-wide:hover:not(:disabled),
+html[data-theme-style="cyberpunk"] button.btn-wide:hover:not(:disabled),
+html[data-theme-style="inkwash"] button.btn-wide:hover:not(:disabled),
+html[data-theme-style="fantasy"] button.btn-wide:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background-color: transparent !important;
+  color: var(--skin-btn-ink) !important;
+}
+
+/* Full-width actions (settings reset, destructive confirms, etc.) */
+.btn-wide {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 0.65rem;
+  text-align: center;
+}
+
+html[data-theme-style="tech"] button.btn-wide,
+html[data-theme-style="cyberpunk"] button.btn-wide,
+html[data-theme-style="inkwash"] button.btn-wide,
+html[data-theme-style="fantasy"] button.btn-wide,
+html[data-theme-style="tech"] .pane-btn.btn-wide,
+html[data-theme-style="cyberpunk"] .pane-btn.btn-wide,
+html[data-theme-style="inkwash"] .pane-btn.btn-wide,
+html[data-theme-style="fantasy"] .pane-btn.btn-wide {
+  border: none !important;
+  color: var(--skin-btn-ink) !important;
+  text-shadow: none;
+  background-color: transparent !important;
+  background-image: var(--skin-btn-wide) !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: 100% 100% !important;
+  box-shadow: none !important;
+  min-height: 2.45rem !important;
+  padding: 0.65rem 1.35rem !important;
+  font-weight: 700;
+}
+
+html[data-theme-style="tech"] button.btn-wide:hover:not(:disabled),
+html[data-theme-style="cyberpunk"] button.btn-wide:hover:not(:disabled),
+html[data-theme-style="inkwash"] button.btn-wide:hover:not(:disabled),
+html[data-theme-style="fantasy"] button.btn-wide:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background-color: transparent !important;
+  color: var(--skin-btn-ink) !important;
+}
+
+/* Soft / ghost controls stay readable over backdrop */
+html[data-theme-style="tech"] .pane-btn--soft,
+html[data-theme-style="cyberpunk"] .pane-btn--soft,
+html[data-theme-style="inkwash"] .pane-btn--soft,
+html[data-theme-style="fantasy"] .pane-btn--soft,
+html[data-theme-style="tech"] .pane-btn--ghost:not(.release-platform-toggle > .pane-btn),
+html[data-theme-style="cyberpunk"] .pane-btn--ghost:not(.release-platform-toggle > .pane-btn),
+html[data-theme-style="inkwash"] .pane-btn--ghost:not(.release-platform-toggle > .pane-btn),
+html[data-theme-style="fantasy"] .pane-btn--ghost:not(.release-platform-toggle > .pane-btn),
+html[data-theme-style="tech"] .welcome-actions button:not(.primary),
+html[data-theme-style="cyberpunk"] .welcome-actions button:not(.primary),
+html[data-theme-style="inkwash"] .welcome-actions button:not(.primary),
+html[data-theme-style="fantasy"] .welcome-actions button:not(.primary),
+html[data-theme-style="tech"] .toolbar > button:not(.primary):not(.pane-btn--primary),
+html[data-theme-style="cyberpunk"] .toolbar > button:not(.primary):not(.pane-btn--primary),
+html[data-theme-style="inkwash"] .toolbar > button:not(.primary):not(.pane-btn--primary),
+html[data-theme-style="fantasy"] .toolbar > button:not(.primary):not(.pane-btn--primary) {
+  color: var(--skin-card-ink) !important;
+  background: color-mix(in srgb, var(--skin-underlay) 28%, transparent) !important;
+  border-color: color-mix(in srgb, var(--skin-card-ink) 22%, transparent) !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+/* Terminal stays opaque for log readability */
+html[data-theme-style="tech"] .terminal,
+html[data-theme-style="cyberpunk"] .terminal,
+html[data-theme-style="inkwash"] .terminal,
+html[data-theme-style="fantasy"] .terminal,
+html[data-theme-style="tech"] .terminal-embedded,
+html[data-theme-style="cyberpunk"] .terminal-embedded,
+html[data-theme-style="inkwash"] .terminal-embedded,
+html[data-theme-style="fantasy"] .terminal-embedded,
+html[data-theme-style="tech"] .welcome .terminal,
+html[data-theme-style="cyberpunk"] .welcome .terminal,
+html[data-theme-style="inkwash"] .welcome .terminal,
+html[data-theme-style="fantasy"] .welcome .terminal {
+  background: var(--skin-terminal) !important;
+  color: var(--skin-terminal-text) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+  box-shadow: none !important;
+}
+
+html[data-theme-style="tech"] .terminal-header,
+html[data-theme-style="cyberpunk"] .terminal-header,
+html[data-theme-style="inkwash"] .terminal-header,
+html[data-theme-style="fantasy"] .terminal-header,
+html[data-theme-style="tech"] .terminal-input,
+html[data-theme-style="cyberpunk"] .terminal-input,
+html[data-theme-style="inkwash"] .terminal-input,
+html[data-theme-style="fantasy"] .terminal-input {
+  background: color-mix(in srgb, var(--skin-terminal) 82%, #fff 6%) !important;
+  color: var(--skin-terminal-text) !important;
+  backdrop-filter: none !important;
+}
+
+html[data-theme-style="tech"] .terminal-body,
+html[data-theme-style="cyberpunk"] .terminal-body,
+html[data-theme-style="inkwash"] .terminal-body,
+html[data-theme-style="fantasy"] .terminal-body {
+  color: var(--skin-terminal-text) !important;
+  text-shadow: none !important;
+  filter: none !important;
+}
+
+/* Settings shell uses theme backdrop */
+html[data-theme-style="tech"] .modal.settings-shell,
+html[data-theme-style="cyberpunk"] .modal.settings-shell,
+html[data-theme-style="inkwash"] .modal.settings-shell,
+html[data-theme-style="fantasy"] .modal.settings-shell,
+html[data-theme-style="tech"] .settings-modal.settings-shell,
+html[data-theme-style="cyberpunk"] .settings-modal.settings-shell,
+html[data-theme-style="inkwash"] .settings-modal.settings-shell,
+html[data-theme-style="fantasy"] .settings-modal.settings-shell {
+  background-color: var(--skin-underlay) !important;
+  background-image: var(--skin-bg) !important;
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: var(--skin-card-ink);
+}
+
+html[data-theme-style="tech"] .settings-shell-head,
+html[data-theme-style="cyberpunk"] .settings-shell-head,
+html[data-theme-style="inkwash"] .settings-shell-head,
+html[data-theme-style="fantasy"] .settings-shell-head,
+html[data-theme-style="tech"] .settings-nav,
+html[data-theme-style="cyberpunk"] .settings-nav,
+html[data-theme-style="inkwash"] .settings-nav,
+html[data-theme-style="fantasy"] .settings-nav {
+  background: color-mix(in srgb, var(--skin-underlay) 42%, transparent) !important;
+  color: var(--skin-card-ink);
+  border-color: color-mix(in srgb, var(--skin-card-ink) 16%, transparent);
+}
+
+html[data-theme-style="tech"] .settings-pane,
+html[data-theme-style="cyberpunk"] .settings-pane,
+html[data-theme-style="inkwash"] .settings-pane,
+html[data-theme-style="fantasy"] .settings-pane {
+  background: transparent !important;
+  color: var(--skin-card-ink);
+}
+
+html[data-theme-style="tech"] .settings-nav-item,
+html[data-theme-style="cyberpunk"] .settings-nav-item,
+html[data-theme-style="inkwash"] .settings-nav-item,
+html[data-theme-style="fantasy"] .settings-nav-item {
+  color: var(--skin-card-ink);
+}
+
+html[data-theme-style="tech"] .settings-nav-desc,
+html[data-theme-style="cyberpunk"] .settings-nav-desc,
+html[data-theme-style="inkwash"] .settings-nav-desc,
+html[data-theme-style="fantasy"] .settings-nav-desc {
+  color: var(--skin-card-muted) !important;
+}
+
+/* Inputs stay readable */
+html[data-theme-style="tech"] input,
+html[data-theme-style="cyberpunk"] input,
+html[data-theme-style="inkwash"] input,
+html[data-theme-style="fantasy"] input,
+html[data-theme-style="tech"] textarea,
+html[data-theme-style="cyberpunk"] textarea,
+html[data-theme-style="inkwash"] textarea,
+html[data-theme-style="fantasy"] textarea,
+html[data-theme-style="tech"] select,
+html[data-theme-style="cyberpunk"] select,
+html[data-theme-style="inkwash"] select,
+html[data-theme-style="fantasy"] select {
+  color: var(--text);
+  background: color-mix(in srgb, var(--control-bg) 88%, transparent);
+  border-color: color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+html[data-theme-style="tech"] .overview-pane,
+html[data-theme-style="cyberpunk"] .overview-pane,
+html[data-theme-style="inkwash"] .overview-pane,
+html[data-theme-style="fantasy"] .overview-pane {
+  color: var(--skin-card-ink);
+}
+
+/* GitHub / Gitee platform chrome — same cutout language as local overview */
+html[data-theme-style="tech"] .overview-platform-head,
+html[data-theme-style="cyberpunk"] .overview-platform-head,
+html[data-theme-style="inkwash"] .overview-platform-head,
+html[data-theme-style="fantasy"] .overview-platform-head,
+html[data-theme-style="tech"] .overview-empty.overview-chart-card,
+html[data-theme-style="cyberpunk"] .overview-empty.overview-chart-card,
+html[data-theme-style="inkwash"] .overview-empty.overview-chart-card,
+html[data-theme-style="fantasy"] .overview-empty.overview-chart-card {
+  margin-bottom: var(--skin-overview-row-gap);
+  color: var(--skin-card-ink);
+}
+
+html[data-theme-style="tech"] .overview-platform-head strong,
+html[data-theme-style="cyberpunk"] .overview-platform-head strong,
+html[data-theme-style="inkwash"] .overview-platform-head strong,
+html[data-theme-style="fantasy"] .overview-platform-head strong,
+html[data-theme-style="tech"] .overview-board-cell strong,
+html[data-theme-style="cyberpunk"] .overview-board-cell strong,
+html[data-theme-style="inkwash"] .overview-board-cell strong,
+html[data-theme-style="fantasy"] .overview-board-cell strong,
+html[data-theme-style="tech"] .overview-lang-legend,
+html[data-theme-style="cyberpunk"] .overview-lang-legend,
+html[data-theme-style="inkwash"] .overview-lang-legend,
+html[data-theme-style="fantasy"] .overview-lang-legend,
+html[data-theme-style="tech"] .overview-hbar-meta,
+html[data-theme-style="cyberpunk"] .overview-hbar-meta,
+html[data-theme-style="inkwash"] .overview-hbar-meta,
+html[data-theme-style="fantasy"] .overview-hbar-meta,
+html[data-theme-style="tech"] .overview-run-meta,
+html[data-theme-style="cyberpunk"] .overview-run-meta,
+html[data-theme-style="inkwash"] .overview-run-meta,
+html[data-theme-style="fantasy"] .overview-run-meta {
+  color: inherit;
+}
+
+html[data-theme-style="tech"] .overview-platform-head .muted,
+html[data-theme-style="cyberpunk"] .overview-platform-head .muted,
+html[data-theme-style="inkwash"] .overview-platform-head .muted,
+html[data-theme-style="fantasy"] .overview-platform-head .muted,
+html[data-theme-style="tech"] .overview-empty .muted,
+html[data-theme-style="cyberpunk"] .overview-empty .muted,
+html[data-theme-style="inkwash"] .overview-empty .muted,
+html[data-theme-style="fantasy"] .overview-empty .muted,
+html[data-theme-style="tech"] .overview-board-cell .muted,
+html[data-theme-style="cyberpunk"] .overview-board-cell .muted,
+html[data-theme-style="inkwash"] .overview-board-cell .muted,
+html[data-theme-style="fantasy"] .overview-board-cell .muted {
+  color: var(--skin-card-muted) !important;
+}
+
+html[data-theme-style="tech"] .overview-chart-card--parchment .overview-board-cell .muted,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment .overview-board-cell .muted,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment .overview-board-cell .muted,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-board-cell .muted,
+html[data-theme-style="tech"] .overview-chart-card--parchment .overview-lang-legend .muted,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment .overview-lang-legend .muted,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment .overview-lang-legend .muted,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-lang-legend .muted,
+html[data-theme-style="tech"] .overview-chart-card--parchment .overview-hbar-meta .muted,
+html[data-theme-style="cyberpunk"] .overview-chart-card--parchment .overview-hbar-meta .muted,
+html[data-theme-style="inkwash"] .overview-chart-card--parchment .overview-hbar-meta .muted,
+html[data-theme-style="fantasy"] .overview-chart-card--parchment .overview-hbar-meta .muted {
+  color: var(--skin-parchment-muted) !important;
+}
+
+html[data-theme-style="tech"] .overview-empty,
+html[data-theme-style="cyberpunk"] .overview-empty,
+html[data-theme-style="inkwash"] .overview-empty,
+html[data-theme-style="fantasy"] .overview-empty {
+  padding: var(--skin-chart-pad-y) var(--skin-chart-pad-x) !important;
+  box-sizing: border-box;
+}
+
+html[data-theme-style="tech"] .release-platform-toggle,
+html[data-theme-style="cyberpunk"] .release-platform-toggle,
+html[data-theme-style="inkwash"] .release-platform-toggle,
+html[data-theme-style="fantasy"] .release-platform-toggle {
+  background: color-mix(in srgb, var(--skin-underlay) 45%, transparent);
+  border-color: color-mix(in srgb, var(--skin-card-ink) 18%, transparent);
+}
+
+html[data-theme-style="tech"] .release-platform-toggle > .pane-btn,
+html[data-theme-style="cyberpunk"] .release-platform-toggle > .pane-btn,
+html[data-theme-style="inkwash"] .release-platform-toggle > .pane-btn,
+html[data-theme-style="fantasy"] .release-platform-toggle > .pane-btn {
+  color: var(--skin-card-muted);
+}
+
+html[data-theme-style="tech"] .release-platform-toggle > .pane-btn.is-on,
+html[data-theme-style="cyberpunk"] .release-platform-toggle > .pane-btn.is-on,
+html[data-theme-style="inkwash"] .release-platform-toggle > .pane-btn.is-on,
+html[data-theme-style="fantasy"] .release-platform-toggle > .pane-btn.is-on {
+  color: var(--skin-card-ink);
+}
+
+/* Keep chart guts inside the larger frame inset */
+html[data-theme-style="tech"] .overview-bars,
+html[data-theme-style="cyberpunk"] .overview-bars,
+html[data-theme-style="inkwash"] .overview-bars,
+html[data-theme-style="fantasy"] .overview-bars,
+html[data-theme-style="tech"] .overview-calendar,
+html[data-theme-style="cyberpunk"] .overview-calendar,
+html[data-theme-style="inkwash"] .overview-calendar,
+html[data-theme-style="fantasy"] .overview-calendar,
+html[data-theme-style="tech"] .overview-heat-list,
+html[data-theme-style="cyberpunk"] .overview-heat-list,
+html[data-theme-style="inkwash"] .overview-heat-list,
+html[data-theme-style="fantasy"] .overview-heat-list,
+html[data-theme-style="tech"] .overview-branch-list,
+html[data-theme-style="cyberpunk"] .overview-branch-list,
+html[data-theme-style="inkwash"] .overview-branch-list,
+html[data-theme-style="fantasy"] .overview-branch-list {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+html[data-theme-style="tech"] .overview-bars--fantasy,
+html[data-theme-style="fantasy"] .overview-bars--fantasy,
+html[data-theme-style="tech"] .overview-bars--tech,
+html[data-theme-style="cyberpunk"] .overview-bars--cyber {
+  min-height: 8.5rem;
+  padding-bottom: 0.35rem;
+}

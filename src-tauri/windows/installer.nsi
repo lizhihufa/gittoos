@@ -23,6 +23,7 @@ ManifestDPIAwareness PerMonitorV2
 !include FileFunc.nsh
 !include x64.nsh
 !include WordFunc.nsh
+!include WinMessages.nsh
 !include "utils.nsh"
 !include "FileAssociation.nsh"
 !include "Win\COM.nsh"
@@ -170,8 +171,10 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_WELCOME
 
-; 2. License Page (if defined)
+; 2. License Page (if defined) — require checkbox before Next
 !if "${LICENSE}" != ""
+ !define MUI_LICENSEPAGE_CHECKBOX
+ !define MUI_LICENSEPAGE_CHECKBOX_TEXT "我已阅读并同意上述协议条款"
  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
  !insertmacro MUI_PAGE_LICENSE "${LICENSE}"
 !endif
@@ -447,16 +450,129 @@ Function .onInit
  !endif
 FunctionEnd
 
-Section WebView2
- ; Check if Webview2 is already installed and skip this section
- ${If} ${RunningX64}
- ReadRegStr $4 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
- ${Else}
- ReadRegStr $4 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
- ${EndIf}
- ${If} $4 == ""
- ReadRegStr $4 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
- ${EndIf}
+; Read WebView2 runtime version into $4 ("" if missing).
+Function ReadWebView2Version
+  StrCpy $4 ""
+  ${If} ${RunningX64}
+    ReadRegStr $4 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${Else}
+    ReadRegStr $4 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${EndIf}
+  ${If} $4 == ""
+    ReadRegStr $4 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${EndIf}
+  ${If} $4 == "0.0.0.0"
+    StrCpy $4 ""
+  ${EndIf}
+FunctionEnd
+
+; Update InstFiles progress bar + status text. $R7 = 0..100, $R6 = message
+; $R5 = 1 also append a DetailPrint line (avoid flooding the log every tick).
+Function SetWebView2Progress
+  FindWindow $R0 "#32770" "" $HWNDPARENT
+  ${If} $R0 != 0
+    GetDlgItem $R1 $R0 1004
+    ${If} $R1 != 0
+      ; PBM_SETPOS = WM_USER + 2
+      SendMessage $R1 0x402 $R7 0
+    ${EndIf}
+    GetDlgItem $R1 $R0 1006
+    ${If} $R1 != 0
+      SendMessage $R1 ${WM_SETTEXT} 0 "STR:$R6"
+    ${EndIf}
+  ${EndIf}
+  ${If} $R5 == "1"
+    SetDetailsPrint both
+    DetailPrint "$R6"
+  ${EndIf}
+FunctionEnd
+
+; After launching the WebView2 setup, wait until registry reports a real version.
+; The bootstrapper/offline installer often returns before work is finished.
+; $R9 = max wait seconds
+Function WaitWebView2Ready
+  StrCpy $R8 0
+  webview2_wait_loop:
+    Call ReadWebView2Version
+    ${If} $4 != ""
+      StrCpy $R7 100
+      StrCpy $R6 "$(webview2InstallSuccess)"
+      StrCpy $R5 1
+      Call SetWebView2Progress
+      Return
+    ${EndIf}
+
+    IntOp $R8 $R8 + 1
+    IntCmp $R8 $R9 webview2_wait_timeout 0 webview2_wait_timeout
+
+    ; Map elapsed time to ~10%..95% so the bar keeps moving while we wait.
+    IntOp $R7 $R8 * 85
+    IntOp $R7 $R7 / $R9
+    IntOp $R7 $R7 + 10
+    IntCmp $R7 95 0 0 webview2_cap_progress
+    Goto webview2_progress_ready
+    webview2_cap_progress:
+      StrCpy $R7 95
+    webview2_progress_ready:
+    StrCpy $R6 "正在安装 WebView2 运行时… $R7%（完成后才会继续安装本程序）"
+    ; Detail line every 5 seconds; progress bar every second.
+    IntOp $R5 $R8 % 5
+    ${If} $R5 == 0
+      StrCpy $R5 1
+    ${Else}
+      StrCpy $R5 0
+    ${EndIf}
+    Call SetWebView2Progress
+    Sleep 1000
+    Goto webview2_wait_loop
+
+  webview2_wait_timeout:
+    DetailPrint "$(webview2InstallError)"
+    Abort "$(webview2AbortError)"
+FunctionEnd
+
+; $6 = installer path. WebView2 only documents "/silent /install" (order matters).
+; Do NOT use /passive — it triggers error 0x80040c01 on many machines.
+; Progress is shown on the NSIS InstFiles page while we wait for the registry.
+Function RunWebView2Installer
+  StrCpy $R7 5
+  StrCpy $R6 "$(installingWebview2)"
+  StrCpy $R5 1
+  Call SetWebView2Progress
+
+  ; Parameter order must be: /silent then /install
+  ExecWait '"$6" /silent /install' $1
+  IntFmt $R3 "0x%X" $1
+  DetailPrint "WebView2 安装程序已返回（退出码 $1 / $R3），正在确认运行时是否就绪…"
+
+  ; If the launcher failed immediately and runtime is still missing, fail fast.
+  Call ReadWebView2Version
+  ${If} $4 == ""
+  ${AndIf} $1 <> 0
+    Sleep 2000
+    Call ReadWebView2Version
+    ${If} $4 == ""
+      DetailPrint "WebView2 安装失败（$R3）"
+      MessageBox MB_ICONSTOP "安装 WebView2 运行时失败（错误码 $R3）。$\r$\n$\r$\n请检查网络后重试，或改用「完整包」安装；也可先手动安装 WebView2 后再安装青枝。"
+      Abort "$(webview2AbortError)"
+    ${EndIf}
+  ${EndIf}
+
+  ; Bootstrapper/offline installer often exit before work finishes — poll registry.
+  StrCpy $R7 15
+  StrCpy $R6 "正在安装 WebView2 运行时，请稍候…（完成后才会继续）"
+  StrCpy $R5 1
+  Call SetWebView2Progress
+  StrCpy $R9 300
+  Call WaitWebView2Ready
+FunctionEnd
+
+Section "WebView2 运行时" SecWebView2
+ ; Make this section dominate the overall progress while WebView2 is installing.
+ AddSize 204800
+ SectionIn RO
+
+ Call ReadWebView2Version
 
  ${If} $4 == ""
  ; Webview2 installation
@@ -465,7 +581,11 @@ Section WebView2
  ${If} $UpdateMode <> 1
  !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
  Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
- DetailPrint "$(webview2Downloading)"
+ StrCpy $R7 2
+ StrCpy $R6 "$(webview2Downloading)"
+ StrCpy $R5 1
+ Call SetWebView2Progress
+ ; NSISdl shows its own download progress dialog/status
  NSISdl::download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$TEMP\MicrosoftEdgeWebview2Setup.exe"
  Pop $0
  ${If} $0 == "success"
@@ -488,6 +608,10 @@ Section WebView2
 
  !if "${INSTALLWEBVIEW2MODE}" == "offlineInstaller"
  Delete "$TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe"
+ StrCpy $R7 3
+ StrCpy $R6 "正在释放 WebView2 离线安装包…"
+ StrCpy $R5 1
+ Call SetWebView2Progress
  File "/oname=$TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe" "${WEBVIEW2INSTALLERPATH}"
  DetailPrint "$(installingWebview2)"
  StrCpy $6 "$TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe"
@@ -497,15 +621,7 @@ Section WebView2
  Goto webview2_done
 
  install_webview2:
- DetailPrint "$(installingWebview2)"
- ; $6 holds the path to the webview2 installer
- ExecWait "$6 ${WEBVIEW2INSTALLERARGS} /install" $1
- ${If} $1 = 0
- DetailPrint "$(webview2InstallSuccess)"
- ${Else}
- DetailPrint "$(webview2InstallError)"
- Abort "$(webview2AbortError)"
- ${EndIf}
+ Call RunWebView2Installer
  webview2_done:
  ${EndIf}
  ${Else}
@@ -524,18 +640,17 @@ Section WebView2
  ${EndIf}
  ${If} $R1 != ""
  ; Chromium updater docs: https://source.chromium.org/chromium/chromium/src/+/main:docs/updater/user_manual.md
- ; Modified from "HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Microsoft EdgeWebView\ModifyPath"
  ExecWait `"$R1" /install appguid=${WEBVIEW2APPGUID}&needsadmin=true` $1
- ${If} $1 = 0
- DetailPrint "$(webview2InstallSuccess)"
+ StrCpy $R9 300
+ Call WaitWebView2Ready
  ${Else}
  MessageBox MB_ICONEXCLAMATION|MB_ABORTRETRYIGNORE "$(webview2InstallError)" IDIGNORE ignore IDRETRY update_webview
  Quit
  ignore:
  ${EndIf}
  ${EndIf}
- ${EndIf}
  !endif
+ DetailPrint "已检测到 WebView2 运行时 $4，跳过安装。"
  ${EndIf}
 SectionEnd
 

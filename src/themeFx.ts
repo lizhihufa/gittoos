@@ -26,11 +26,6 @@ function cyberPointerSvg(): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="g"><feGaussianBlur stdDeviation="1.15" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><path fill="none" stroke="#ff3d9a" stroke-width="1.2" opacity=".55" d="M7 3.2v20l5.4-5.1 3.3 7.7 2.7-1.15-3.2-7.5H23"/><path filter="url(#g)" fill="rgba(45,226,255,.2)" stroke="#2de2ff" stroke-width="1.45" stroke-linejoin="round" d="M5.5 2.5v21.2l5.8-5.5 3.5 8.2 3.05-1.3-3.45-8.1H23.5z"/></svg>`;
 }
 
-/** Soft rounded matte skeuo pointer. */
-function softPointerSvg(): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1.1" stdDeviation="0.9" flood-opacity=".22"/></filter></defs><path filter="url(#s)" fill="#f4f7f5" stroke="#5a8f7b" stroke-width="1.55" stroke-linejoin="round" d="M6 3c0-.3.3-.6.7-.5l16.2 8.1c.5.25.45.95-.08 1.1l-6.3 1.85-2.4 7.2c-.15.45-.75.5-.98.08L6 3z"/></svg>`;
-}
-
 function starArrowSvg(a: string, b: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation="1.1" flood-color="${a}" flood-opacity=".4"/></filter></defs><path filter="url(#s)" fill="rgba(255,255,255,.88)" stroke="url(#g)" stroke-width="1.5" stroke-linejoin="round" d="M5.5 2.5v21.2l5.8-5.5 3.5 8.2 3.05-1.3-3.45-8.1H23.5z"/><path fill="url(#g)" d="M21.5 6.2l.55 1.7 1.7.55-1.7.55-.55 1.7-.55-1.7-1.7-.55 1.7-.55z" opacity=".9"/><circle cx="24.5" cy="11.5" r="0.7" fill="${a}" opacity=".75"/></svg>`;
 }
@@ -70,12 +65,6 @@ const THEME_CURSORS: Record<
     pointer: svgCursor(cyberPointerSvg()),
     text: "text",
     trail: true,
-  },
-  skeuo: {
-    def: svgCursor(softPointerSvg()),
-    pointer: svgCursor(softPointerSvg()),
-    text: "text",
-    trail: false,
   },
   fantasy: {
     def: svgCursor(starArrowSvg("#6ed6cc", "#d4b06a")),

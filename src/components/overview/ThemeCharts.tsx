@@ -70,16 +70,6 @@ export function ThemedActivityBars(props: {
             </div>
           );
         }
-        if (skin === "skeuo") {
-          return (
-            <div key={day} className="overview-bar-col" title={title}>
-              <div className="overview-bar overview-bar--skeuo" style={{ height: `${pct}%` }}>
-                <i className="overview-bar-thumb" />
-              </div>
-              <span className="overview-bar-label">{day.slice(5)}</span>
-            </div>
-          );
-        }
         if (skin === "fantasy") {
           const shards = crystalShards(pct);
           return (

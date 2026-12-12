@@ -2803,7 +2803,7 @@ dependencies = [
 
 [[package]]
 name = "qingzhi"
-version = "1.6.9"
+version = "1.6.15"
 dependencies = [
  "base64 0.22.1",
  "crypto_box",

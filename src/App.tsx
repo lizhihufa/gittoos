@@ -58,9 +58,10 @@ import {
 } from "./components/RebaseInteractiveModal";
 import { Terminal } from "./components/Terminal";
 import { WindowChrome } from "./components/WindowChrome";
-import { QingzhiBrandMark } from "./themeIcons";
+import { ThemeBrandIcon } from "./themeIcons";
 import { ThemeToolbarMenu } from "./components/ThemeToolbarMenu";
 import type { ThemeStyleId } from "./themeCatalog";
+import { isSkinnedTheme } from "./themeAssets";
 import {
   clearRecent,
   loadRecent,
@@ -118,6 +119,7 @@ import {
   loadCloneUrl,
   loadOpenRepos,
   loadPrefs,
+  reconcileThemeWallpaper,
   resolveGithubMirrorPrefix,
   saveCloneUrl,
   saveOpenRepos,
@@ -162,6 +164,7 @@ import type {
 
 const LARGE_FILE_LIMIT_BYTES = 100 * 1024 * 1024;
 import "./App.css";
+import "./themeSkins.css";
 
 function statusFingerprint(s: RepoStatus): string {
   return JSON.stringify({
@@ -712,6 +715,8 @@ export default function App() {
   }, [repoPath]);
 
   const wallpaperUrl = useMemo(() => {
+    // Wallpaper is only active on the Custom theme.
+    if (prefs.themeStyle !== "custom") return null;
     if (prefs.wallpaperKind === "none" || !prefs.wallpaperPath) return null;
     // Ignore legacy builtin: ids from older versions.
     if (prefs.wallpaperPath.startsWith("builtin:")) return null;
@@ -723,9 +728,10 @@ export default function App() {
     } catch {
       return null;
     }
-  }, [prefs.wallpaperKind, prefs.wallpaperPath]);
+  }, [prefs.themeStyle, prefs.wallpaperKind, prefs.wallpaperPath]);
 
   const terminalWallpaperUrl = useMemo(() => {
+    if (prefs.themeStyle !== "custom") return null;
     if (
       prefs.terminalWallpaperKind === "none" ||
       !prefs.terminalWallpaperPath
@@ -740,7 +746,20 @@ export default function App() {
     } catch {
       return null;
     }
-  }, [prefs.terminalWallpaperKind, prefs.terminalWallpaperPath]);
+  }, [
+    prefs.themeStyle,
+    prefs.terminalWallpaperKind,
+    prefs.terminalWallpaperPath,
+  ]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (prefs.themeStyle === "custom" && wallpaperUrl) {
+      root.style.setProperty("--settings-theme-bg", `url("${wallpaperUrl}")`);
+    } else {
+      root.style.removeProperty("--settings-theme-bg");
+    }
+  }, [prefs.themeStyle, wallpaperUrl]);
 
   const releaseTarget = useMemo(() => {
     const fromPrefs = parseGithubOwnerRepo(prefs.releaseRepoOverride);
@@ -1090,7 +1109,7 @@ export default function App() {
 
   const updatePrefs = useCallback((patch: Partial<AppPrefs>) => {
     setPrefs((prev) => {
-      const next = {
+      const merged = {
         ...prev,
         ...patch,
         permissions: patch.permissions
@@ -1108,21 +1127,31 @@ export default function App() {
           : prev.extraPaneOrder,
       };
       if (patch.extraPaneEnabled || patch.extraPaneOrder) {
-        next.extraPaneOrder = partitionExtraPaneOrder(
-          next.extraPaneOrder,
-          next.extraPaneEnabled,
+        merged.extraPaneOrder = partitionExtraPaneOrder(
+          merged.extraPaneOrder,
+          merged.extraPaneEnabled,
         );
-        next.defaultExtraPane = normalizeDefaultExtraPane(
+        merged.defaultExtraPane = normalizeDefaultExtraPane(
           null,
-          next.extraPaneEnabled,
-          next.extraPaneOrder,
+          merged.extraPaneEnabled,
+          merged.extraPaneOrder,
         );
       } else if (patch.defaultExtraPane) {
-        next.defaultExtraPane = normalizeDefaultExtraPane(
+        merged.defaultExtraPane = normalizeDefaultExtraPane(
           null,
-          next.extraPaneEnabled,
-          next.extraPaneOrder,
+          merged.extraPaneEnabled,
+          merged.extraPaneOrder,
         );
+      }
+      const { prefs: next, clearedWallpaper, switchedToCustom } =
+        reconcileThemeWallpaper(merged, patch);
+      if (clearedWallpaper) {
+        void api.clearWallpaper("load").catch(() => {
+          /* ignore */
+        });
+        void api.clearWallpaper("terminal").catch(() => {
+          /* ignore */
+        });
       }
       savePrefs(next);
       applyPrefsToDocument(next);
@@ -1130,6 +1159,17 @@ export default function App() {
         void api.saveFeaturePermissions(next.permissions).catch(() => {
           /* backend sync best-effort */
         });
+      }
+      if (clearedWallpaper) {
+        const loc = next.locale || "zh-CN";
+        queueMicrotask(() =>
+          setNotice(i18n(loc, "appearance.clearedByPreset")),
+        );
+      } else if (switchedToCustom) {
+        const loc = next.locale || "zh-CN";
+        queueMicrotask(() =>
+          setNotice(i18n(loc, "appearance.switchedToCustomForWp")),
+        );
       }
       return next;
     });
@@ -2276,7 +2316,11 @@ export default function App() {
       <>
         {floatingToasts}
         <WindowChrome
-          overlay={Boolean(wallpaperUrl) || Boolean(boot)}
+          overlay={
+            Boolean(wallpaperUrl) ||
+            Boolean(boot) ||
+            isSkinnedTheme(prefs.themeStyle)
+          }
           version={appVersion}
           locale={prefs.locale || "zh-CN"}
           themeStyle={prefs.themeStyle}
@@ -2319,7 +2363,11 @@ export default function App() {
             </div>
           )}
         <div className="welcome-card">
-          <QingzhiBrandMark size={72} className="brand-mark" />
+          <ThemeBrandIcon
+            styleId={prefs.themeStyle}
+            size={72}
+            className="brand-mark"
+          />
           <h1>青枝</h1>
           <p className="muted">
             {i18n(prefs.locale || "zh-CN", "welcome.tagline")}
@@ -2530,7 +2578,11 @@ export default function App() {
     return (
       <div className="modal-mask settings-mask" onClick={() => setShowSettings(false)}>
         <div
-          className="modal settings-modal settings-shell settings-shell-fullscreen"
+          className={`modal settings-modal settings-shell settings-shell-fullscreen${
+            prefs.themeStyle === "custom" && wallpaperUrl
+              ? " has-settings-wallpaper"
+              : ""
+          }`}
           onClick={(event) => event.stopPropagation()}
           role="dialog"
           aria-modal="true"
@@ -3055,7 +3107,9 @@ export default function App() {
     <>
       {floatingToasts}
       <WindowChrome
-        overlay={Boolean(boot && wallpaperUrl)}
+        overlay={Boolean(
+          boot && (wallpaperUrl || isSkinnedTheme(prefs.themeStyle)),
+        )}
         version={appVersion}
         locale={prefs.locale || "zh-CN"}
         themeStyle={prefs.themeStyle}

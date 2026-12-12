@@ -230,7 +230,7 @@
   <body>
     <main>
       <h1>青枝打包工具</h1>
-      <p class="sub">改版本后一键打包 Windows + Linux；也可单独打某一端或清理缓存</p>
+      <p class="sub">改版本后一键打包；Windows 可打轻量包 / 完整包（内嵌 WebView2），也可单独打某一端或清理缓存</p>
 
       <section class="card">
         <div class="row" style="justify-content: space-between; margin-bottom: 0.75rem">
@@ -258,11 +258,17 @@
 
       <section class="card">
         <div class="row" style="margin-bottom: 0.75rem">
-          <span style="font-weight: 600">拟定下一版本</span>
+          <span style="font-weight: 600">打包版本</span>
+          <button type="button" class="chip" id="followRemote" title="填入 GitHub / Gitee 上较新的已发布版本">
+            跟随远程
+          </button>
           <button type="button" class="chip" data-kind="patch">补丁 +0.0.1</button>
           <button type="button" class="chip" data-kind="minor">功能 +0.1.0</button>
           <button type="button" class="chip" data-kind="major">大版本 +1.0.0</button>
         </div>
+        <p class="hint" id="remoteHint" style="margin-top: 0; margin-bottom: 0.65rem">
+          默认保持当前版本（重复打包不会自动 +1）。需要发新版时再点补丁 / 功能 / 大版本。
+        </p>
         <div class="row" style="margin-bottom: 0.75rem">
           <label>
             目标版本
@@ -278,6 +284,13 @@
           <button type="button" class="target" data-target="linux" id="tLinux">仅 Linux</button>
           <button type="button" class="target active" data-target="both" id="tBoth">Windows + Linux</button>
         </div>
+        <div class="row" style="margin-bottom: 0.35rem" id="winVariantRow">
+          <span style="font-weight: 600">Windows 包类型</span>
+          <button type="button" class="target" data-win-variant="light" id="vLight">轻量包</button>
+          <button type="button" class="target" data-win-variant="full" id="vFull">完整包</button>
+          <button type="button" class="target active" data-win-variant="both" id="vBoth">轻量+完整</button>
+        </div>
+        <p class="hint" id="webviewHint">完整包装前需准备 WebView2 离线安装包（约 204MB）。</p>
         <p class="hint" id="targetHint">
           默认一键：先本机打 Windows（NSIS），再经 WSL Ubuntu 打 Linux（qingzhi_*.deb）。Linux 需 WSL 内已装 Rust、Node、libwebkit2gtk 等。
         </p>
@@ -305,6 +318,8 @@
         current: document.getElementById("current"),
         files: document.getElementById("files"),
         nextVersion: document.getElementById("nextVersion"),
+        followRemote: document.getElementById("followRemote"),
+        remoteHint: document.getElementById("remoteHint"),
         refresh: document.getElementById("refresh"),
         build: document.getElementById("build"),
         clean: document.getElementById("clean"),
@@ -318,25 +333,43 @@
         artifactList: document.getElementById("artifactList"),
         openFolder: document.getElementById("openFolder"),
         targetHint: document.getElementById("targetHint"),
+        winVariantRow: document.getElementById("winVariantRow"),
+        webviewHint: document.getElementById("webviewHint"),
       };
 
       let propose = { patch: "", minor: "", major: "" };
+      let remoteInfo = null;
       let lastInstaller = null;
       let lastArtifacts = [];
       let building = false;
       let selectedTarget = "both";
+      let selectedWinVariant = "both";
+      let webview2Ready = false;
 
       const HINTS = {
-        win: "仅 Windows：本机生成 NSIS 安装包（含离线 WebView2）。",
+        win: "仅 Windows：按下方包类型生成 NSIS 安装包。",
         linux:
           "仅 Linux：经 WSL Ubuntu 生成 qingzhi_*.deb（apt 安装）。需 WSL 内已装 Rust、Node，以及 libwebkit2gtk 等依赖。",
-        both: "一键：先打 Windows（NSIS），再经 WSL 打 Linux（qingzhi_*.deb，可用 apt 安装）。若 Linux 失败，已生成的 Windows 包仍保留。",
+        both: "一键：先打 Windows（按包类型），再经 WSL 打 Linux（qingzhi_*.deb）。若 Linux 失败，已生成的 Windows 包仍保留。",
+      };
+
+      const WIN_VARIANT_HINTS = {
+        light:
+          "轻量包：不内嵌 WebView2；安装时若缺少运行时，会由安装程序自动下载并静默安装。产物名含 -setup-light。",
+        full: "完整包：内嵌 WebView2 离线安装包（约 204MB），安装过程中静默安装，适合无网/内网。产物名含 -setup-full。",
+        both: "会依次打轻量包与完整包，互不覆盖。完整包需要 WebView2 离线安装包。",
       };
 
       const BUILD_LABEL = {
         win: "仅 Windows",
         linux: "仅 Linux",
         both: "Windows + Linux",
+      };
+
+      const WIN_VARIANT_LABEL = {
+        light: "轻量包",
+        full: "完整包",
+        both: "轻量+完整",
       };
 
       function renderDisk(disk) {
@@ -359,19 +392,53 @@
         els.message.className = `msg${kind ? ` ${kind}` : ""}`;
       }
 
+      function buildButtonLabel() {
+        if (selectedTarget === "linux") return "开始打包（仅 Linux）";
+        const winPart = WIN_VARIANT_LABEL[selectedWinVariant] || "轻量+完整";
+        if (selectedTarget === "win") return `开始打包（Windows ${winPart}）`;
+        return `一键打包 Windows ${winPart} + Linux`;
+      }
+
+      function refreshHints() {
+        const needsWin = selectedTarget === "win" || selectedTarget === "both";
+        els.winVariantRow.style.display = needsWin ? "flex" : "none";
+        els.targetHint.textContent = HINTS[selectedTarget] || HINTS.both;
+        if (needsWin) {
+          const variantHint =
+            WIN_VARIANT_HINTS[selectedWinVariant] || WIN_VARIANT_HINTS.both;
+          const readyText = webview2Ready
+            ? "WebView2 离线包：已就绪。"
+            : "WebView2 离线包：未就绪（打完整包时会尝试从 Local\\tauri 缓存复制）。";
+          els.webviewHint.textContent = `${variantHint} ${readyText}`;
+          els.webviewHint.style.display = "block";
+        } else {
+          els.webviewHint.style.display = "none";
+        }
+        els.build.textContent = buildButtonLabel();
+      }
+
       function setTarget(target) {
         selectedTarget = target;
         document.querySelectorAll("[data-target]").forEach((btn) => {
           btn.classList.toggle("active", btn.getAttribute("data-target") === target);
         });
-        els.targetHint.textContent = HINTS[target] || HINTS.both;
-        els.build.textContent =
-          target === "both"
-            ? "一键打包 Windows + Linux"
-            : `开始打包（${BUILD_LABEL[target] || target}）`;
+        refreshHints();
+      }
+
+      function setWinVariant(variant) {
+        selectedWinVariant = variant;
+        document.querySelectorAll("[data-win-variant]").forEach((btn) => {
+          btn.classList.toggle(
+            "active",
+            btn.getAttribute("data-win-variant") === variant,
+          );
+        });
+        refreshHints();
       }
 
       function kindLabel(kind) {
+        if (kind === "windows-nsis-light") return "Windows 轻量包";
+        if (kind === "windows-nsis-full") return "Windows 完整包";
         if (kind === "windows-nsis") return "Windows 安装包";
         if (kind === "linux-deb") return "Linux deb (qingzhi)";
         return kind || "产物";
@@ -403,16 +470,38 @@
         const data = await res.json();
         els.current.textContent = `v${data.current}`;
         propose = data.propose;
+        remoteInfo = data.remote || null;
         building = Boolean(data.building);
-        els.nextVersion.value = data.propose.patch;
+        webview2Ready = Boolean(data.webview2Ready);
+        // Keep current version by default — do NOT auto +0.0.1 on every refresh/build.
+        els.nextVersion.value = data.current;
+        const gh = remoteInfo?.github?.version || "—";
+        const ge = remoteInfo?.gitee?.version || "—";
+        const pref = remoteInfo?.preferred || "";
+        const repo = remoteInfo
+          ? `${remoteInfo.owner}/${remoteInfo.repo}`
+          : "—";
         els.files.innerHTML = `
           <div><span>package.json</span><strong>${data.files.packageJson}</strong></div>
           <div><span>tauri.conf.json</span><strong>${data.files.tauriConf}</strong></div>
           <div><span>Cargo.toml</span><strong>${data.files.cargoToml}</strong></div>
           <div><span>产品名</span><strong>${data.files.productName || "—"}</strong></div>
+          <div><span>发布仓库</span><strong>${repo}</strong></div>
+          <div><span>GitHub 最新</span><strong>${gh === "—" ? "—" : "v" + gh}</strong></div>
+          <div><span>Gitee 最新</span><strong>${ge === "—" ? "—" : "v" + ge}</strong></div>
           <div><span>WSL 发行版</span><strong>${data.wslDistro || "Ubuntu"}</strong></div>
+          <div><span>WebView2 离线包</span><strong>${webview2Ready ? "已就绪" : "未就绪"}</strong></div>
         `;
+        if (els.remoteHint) {
+          els.remoteHint.textContent = pref
+            ? `远程较新发布为 v${pref}。默认目标=当前本地版本；点「跟随远程」可对齐，点补丁/功能/大版本才会升号。`
+            : `未能读取远程 Release。默认目标=当前本地版本；重复打包不会自动 +1。`;
+        }
+        if (els.followRemote) {
+          els.followRemote.disabled = !pref;
+        }
         renderDisk(data.disk);
+        refreshHints();
         setBusy(building);
         if (building) {
           setMessage("检测到任务进行中…", "");
@@ -425,8 +514,14 @@
         els.build.disabled = on;
         els.clean.disabled = on;
         els.nextVersion.disabled = on;
+        if (els.followRemote) {
+          els.followRemote.disabled = on || !remoteInfo?.preferred;
+        }
         document.querySelectorAll("[data-kind]").forEach((b) => (b.disabled = on));
         document.querySelectorAll("[data-target]").forEach((b) => (b.disabled = on));
+        document
+          .querySelectorAll("[data-win-variant]")
+          .forEach((b) => (b.disabled = on));
       }
 
       async function startBuild() {
@@ -435,13 +530,21 @@
         els.installer.classList.remove("show");
         setBusy(true);
         setProgress(2, "启动中");
-        setMessage(
-          `正在写入版本并启动 ${BUILD_LABEL[selectedTarget] || selectedTarget} 打包…`,
-        );
+        const label =
+          selectedTarget === "linux"
+            ? "仅 Linux"
+            : `${BUILD_LABEL[selectedTarget] || selectedTarget} · ${
+                WIN_VARIANT_LABEL[selectedWinVariant] || selectedWinVariant
+              }`;
+        setMessage(`正在按 v${version} 启动 ${label} 打包…`);
         const res = await fetch("/api/build", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ version, target: selectedTarget }),
+          body: JSON.stringify({
+            version,
+            target: selectedTarget,
+            winVariant: selectedWinVariant,
+          }),
         });
         const data = await res.json();
         if (!data.ok) {
@@ -474,6 +577,12 @@
       els.refresh.onclick = () => void loadVersion();
       els.build.onclick = () => void startBuild();
       els.clean.onclick = () => void startClean();
+      if (els.followRemote) {
+        els.followRemote.onclick = () => {
+          const pref = remoteInfo?.preferred;
+          if (pref) els.nextVersion.value = pref;
+        };
+      }
       document.querySelectorAll("[data-kind]").forEach((btn) => {
         btn.onclick = () => {
           const kind = btn.getAttribute("data-kind");
@@ -482,6 +591,10 @@
       });
       document.querySelectorAll("[data-target]").forEach((btn) => {
         btn.onclick = () => setTarget(btn.getAttribute("data-target"));
+      });
+      document.querySelectorAll("[data-win-variant]").forEach((btn) => {
+        btn.onclick = () =>
+          setWinVariant(btn.getAttribute("data-win-variant"));
       });
       els.openFolder.onclick = async () => {
         await fetch("/api/open-folder", {
@@ -528,6 +641,7 @@
         }
       });
 
+      setWinVariant("both");
       setTarget("both");
       void loadVersion();
     </script>

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "qingzhi",
+  "productName": "青枝",
   "mainBinaryName": "qingzhi",
-  "version": "1.6.9",
+  "version": "1.6.15",
   "identifier": "com.qingzhi.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -42,7 +42,9 @@
             "C:/Windows/Web/Wallpaper/**/*",
             "C:/Windows/Web/Screen/**/*",
             "**/Microsoft/Windows/Themes/**/*",
-            "**/ContentDeliveryManager*/**/*"
+            "**/ContentDeliveryManager*/**/*",
+            "**/steamapps/workshop/content/431960/**/*",
+            "**/steamapps/common/wallpaper_engine/**/*"
           ]
         }
       }
@@ -55,6 +57,8 @@
       "deb"
     ],
     "publisher": "理智护发",
+    "license": "LicenseRef-Qingzhi-NonCommercial",
+    "licenseFile": "../EULA.txt",
     "shortDescription": "青枝 — 本地 Git 桌面工具",
     "longDescription": "选一个项目文件夹，在图形界面里完成日常 Git 操作。",
     "category": "DeveloperTool",
@@ -72,7 +76,7 @@
       "allowDowngrades": false,
       "webviewInstallMode": {
         "type": "offlineInstaller",
-        "silent": false
+        "silent": true
       },
       "nsis": {
         "installMode": "currentUser",

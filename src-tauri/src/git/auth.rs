@@ -340,6 +340,13 @@ fn hydrate_provider_secrets(provider: Provider, slot: &mut ProviderStore) {
                 acc.token = token;
             }
         }
+        // Keyring may have been wiped after a false-success write; recover from
+        // git credential (GCM / Windows Credential Manager) when possible.
+        if acc.token.trim().is_empty() && !acc.login.trim().is_empty() {
+            if let Some(token) = fill_credential_password(provider, acc.login.trim()) {
+                acc.token = token;
+            }
+        }
         if acc.refresh_token.trim().is_empty() {
             if let Some(refresh) = crate::secret_store::get_secret(
                 &crate::secret_store::account_refresh_key(pname, &acc.id),
@@ -355,38 +362,49 @@ fn hydrate_secrets_from_keyring(store: &mut AuthStore) {
     hydrate_provider_secrets(Provider::Gitee, &mut store.gitee);
 }
 
+fn set_secret_verified(key: &str, value: &str) -> Result<(), String> {
+    let value = value.trim();
+    crate::secret_store::set_secret(key, value)?;
+    if value.is_empty() {
+        return Ok(());
+    }
+    // Round-trip: some Windows keyring backends report success but store nothing.
+    match crate::secret_store::get_secret(key) {
+        Some(got) if got == value => Ok(()),
+        Some(_) => Err("钥匙串回读内容不匹配".into()),
+        None => Err("钥匙串回读为空".into()),
+    }
+}
+
 fn sync_provider_secrets(provider: Provider, slot: &ProviderStore) -> bool {
     let pname = provider.as_str();
     let mut ok = true;
-    if let Err(err) = crate::secret_store::set_secret(
+    if set_secret_verified(
         &crate::secret_store::client_secret_key(pname),
         slot.client_secret.trim(),
-    ) {
-        emit_terminal("err", &format!("钥匙串写入失败（{pname} client_secret）：{err}"));
+    )
+    .is_err()
+    {
         ok = false;
     }
     for acc in &slot.accounts {
         if acc.id.trim().is_empty() {
             continue;
         }
-        if let Err(err) = crate::secret_store::set_secret(
+        if set_secret_verified(
             &crate::secret_store::account_token_key(pname, &acc.id),
             acc.token.trim(),
-        ) {
-            emit_terminal(
-                "err",
-                &format!("钥匙串写入失败（{pname}/{} token）：{err}", acc.id),
-            );
+        )
+        .is_err()
+        {
             ok = false;
         }
-        if let Err(err) = crate::secret_store::set_secret(
+        if set_secret_verified(
             &crate::secret_store::account_refresh_key(pname, &acc.id),
             acc.refresh_token.trim(),
-        ) {
-            emit_terminal(
-                "err",
-                &format!("钥匙串写入失败（{pname}/{} refresh）：{err}", acc.id),
-            );
+        )
+        .is_err()
+        {
             ok = false;
         }
     }
@@ -394,9 +412,19 @@ fn sync_provider_secrets(provider: Provider, slot: &ProviderStore) -> bool {
 }
 
 fn sync_secrets_to_keyring(store: &AuthStore) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    // After one failure this session, skip keyring and keep tokens in auth.json.
+    static KEYRING_DISABLED: AtomicBool = AtomicBool::new(false);
+    if KEYRING_DISABLED.load(Ordering::Relaxed) {
+        return false;
+    }
     let a = sync_provider_secrets(Provider::Github, &store.github);
     let b = sync_provider_secrets(Provider::Gitee, &store.gitee);
-    a && b
+    let ok = a && b;
+    if !ok {
+        KEYRING_DISABLED.store(true, Ordering::Relaxed);
+    }
+    ok
 }
 
 fn redact_for_disk(store: &AuthStore) -> AuthStore {
@@ -575,9 +603,11 @@ fn status_of_with_flag(
     session_expired: bool,
 ) -> ProviderStatus {
     let active = active_account(slot);
-    let logged_in = active
-        .map(|a| !a.token.is_empty() && !a.login.is_empty())
-        .unwrap_or(false);
+    let has_login = active.map(|a| !a.login.trim().is_empty()).unwrap_or(false);
+    let has_token = active.map(|a| !a.token.trim().is_empty()).unwrap_or(false);
+    let logged_in = has_login && has_token;
+    // Account row exists but token missing from keyring/disk → force re-login UI.
+    let session_expired = session_expired || (has_login && !has_token);
     let cid = effective_client_id(provider, slot);
     let csec = effective_client_secret(provider, slot);
     let accounts = slot
@@ -763,6 +793,60 @@ fn run_credential(git: &GitBinary, action: &str, payload: &str) -> Result<(), Gi
         )));
     }
     Ok(())
+}
+
+/// Read password back from git credential helper (best-effort recovery).
+fn fill_credential_password(provider: Provider, login: &str) -> Option<String> {
+    let git = ensure_git().ok()?;
+    let host = provider.host();
+    let candidates: Vec<(String, Option<&str>)> = {
+        let mut list = vec![(login.to_string(), Some(login))];
+        if provider == Provider::Gitee {
+            list.push(("oauth2".into(), Some("oauth2")));
+        }
+        if provider == Provider::Github {
+            list.push(("x-access-token".into(), Some("x-access-token")));
+        }
+        list.push((String::new(), None));
+        list
+    };
+    for (_label, user) in candidates {
+        let payload = match user {
+            Some(u) => format!("protocol=https\nhost={host}\nusername={u}\n\n"),
+            None => format!("protocol=https\nhost={host}\n\n"),
+        };
+        let mut command = Command::new(&git.path);
+        command
+            .args(["credential", "fill"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        crate::process_win::hide_console(&mut command);
+        let mut child = match command.spawn() {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(payload.as_bytes());
+        }
+        let output = match child.wait_with_output() {
+            Ok(o) => o,
+            Err(_) => continue,
+        };
+        if !output.status.success() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("password=") {
+                let token = rest.trim();
+                if !token.is_empty() {
+                    return Some(token.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 fn approve_credential(provider: Provider, login: &str, token: &str) -> Result<(), GitError> {

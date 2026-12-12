@@ -8,7 +8,7 @@
 - **安装包（百度网盘）**：青枝git小工具  
   链接：https://pan.baidu.com/s/1kzrg41M9558oOi0DSV8ynA?pwd=j5tn  
   提取码：`j5tn`
-- **许可**：本项目为开源项目，**禁止商用**
+- **许可**：本项目为开源项目，**禁止商用**（完整条款见根目录 [EULA.txt](./EULA.txt)；安装时需同意）
 
 完整操作说明见根目录 [使用说明书.md](./使用说明书.md)；应用内也可点「说明书」。更多分篇说明见 [GitHub Wiki](https://github.com/lizhihufa/gittoos/wiki) / [Gitee Wiki](https://gitee.com/lizhihufa/gittoos/wikis)。设置 → **关于** 可查看作者邮箱并反馈问题。
 

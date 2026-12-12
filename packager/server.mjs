@@ -13,13 +13,26 @@ const FILES = {
   packageJson: path.join(ROOT, "package.json"),
   tauriConf: path.join(ROOT, "src-tauri", "tauri.conf.json"),
   cargoToml: path.join(ROOT, "src-tauri", "Cargo.toml"),
+  webview2: path.join(
+    ROOT,
+    "src-tauri",
+    "resources",
+    "MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+  ),
 };
+
+/** Same release repo as in-app updater (src/hooks/useAuthBootstrap.ts). */
+const UPDATE_OWNER = process.env.PACKAGER_UPDATE_OWNER || "lizhihufa";
+const UPDATE_REPO = process.env.PACKAGER_UPDATE_REPO || "gittoos";
+
+const WEBVIEW2_MIN_BYTES = 80 * 1024 * 1024;
 
 let buildProc = null;
 let cleanProc = null;
 const sseClients = new Set();
 
 const TARGET_DIR = path.join(ROOT, "src-tauri", "target");
+const NSIS_DIR = path.join(TARGET_DIR, "release", "bundle", "nsis");
 const DIST_DIR = path.join(ROOT, "dist");
 const NODE_MODULES = path.join(ROOT, "node_modules");
 
@@ -114,10 +127,82 @@ function proposeNext(v) {
   };
 }
 
+function normalizeVersionTag(tag) {
+  const m = String(tag || "")
+    .trim()
+    .replace(/^v/i, "")
+    .match(/^(\d+\.\d+\.\d+)/);
+  return m?.[1] || "";
+}
+
+function versionCmp(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  return pa.patch - pb.patch;
+}
+
+function pickNewerVersion(...versions) {
+  let best = "";
+  for (const raw of versions) {
+    const v = normalizeVersionTag(raw);
+    if (!v) continue;
+    if (!best || versionCmp(v, best) > 0) best = v;
+  }
+  return best;
+}
+
+async function fetchLatestReleaseVersion(url) {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "qingzhi-packager",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return { version: "", error: `HTTP ${res.status}` };
+    const json = await res.json();
+    const version = normalizeVersionTag(json.tag_name || json.name || "");
+    return {
+      version,
+      tag: String(json.tag_name || ""),
+      name: String(json.name || ""),
+      htmlUrl: String(json.html_url || json.htmlUrl || ""),
+    };
+  } catch (e) {
+    return { version: "", error: String(e.message || e) };
+  }
+}
+
+async function fetchRemoteVersions() {
+  const [github, gitee] = await Promise.all([
+    fetchLatestReleaseVersion(
+      `https://api.github.com/repos/${UPDATE_OWNER}/${UPDATE_REPO}/releases/latest`,
+    ),
+    fetchLatestReleaseVersion(
+      `https://gitee.com/api/v5/repos/${UPDATE_OWNER}/${UPDATE_REPO}/releases/latest`,
+    ),
+  ]);
+  const preferred = pickNewerVersion(github.version, gitee.version);
+  return {
+    owner: UPDATE_OWNER,
+    repo: UPDATE_REPO,
+    github,
+    gitee,
+    preferred,
+  };
+}
+
 function writeVersions(next) {
   if (!/^\d+\.\d+\.\d+$/.test(next)) {
     throw new Error(`版本号格式无效：${next}`);
   }
+
+  // Same as already written — skip to avoid churn when re-packing.
+  if (next === currentVersion()) return false;
 
   const pkg = JSON.parse(fs.readFileSync(FILES.packageJson, "utf8"));
   pkg.version = next;
@@ -130,6 +215,7 @@ function writeVersions(next) {
   let cargo = fs.readFileSync(FILES.cargoToml, "utf8");
   cargo = cargo.replace(/^version\s*=\s*"[^"]+"/m, `version = "${next}"`);
   fs.writeFileSync(FILES.cargoToml, cargo, "utf8");
+  return true;
 }
 
 function broadcast(event, data) {
@@ -186,23 +272,47 @@ function listBundleFiles(dir, pred) {
     .sort((a, b) => b.mtime - a.mtime);
 }
 
+function isTaggedSetup(name, variant) {
+  const lower = name.toLowerCase();
+  return lower.endsWith(`-setup-${variant}.exe`);
+}
+
+function isUntaggedSetup(name) {
+  const lower = name.toLowerCase();
+  if (!lower.endsWith("-setup.exe")) return false;
+  return !/-setup-(light|full)\.exe$/i.test(name);
+}
+
+function pickNsisArtifact(files, version, predicate) {
+  const matched = files.filter((f) => predicate(f.name));
+  return (
+    matched.find(
+      (f) =>
+        f.name.toLowerCase().includes("qingzhi") && f.name.includes(version),
+    ) ||
+    matched.find((f) => f.name.toLowerCase().includes("qingzhi")) ||
+    matched.find((f) => f.name.includes(version)) ||
+    matched[0] ||
+    null
+  );
+}
+
 function findArtifacts(version, target) {
   const bundleRoot = path.join(ROOT, "src-tauri", "target", "release", "bundle");
   const items = [];
 
   if (target === "win" || target === "both") {
     const nsis = listBundleFiles(path.join(bundleRoot, "nsis"), (f) =>
-      f.toLowerCase().endsWith("-setup.exe"),
+      /-setup(?:-(?:light|full))?\.exe$/i.test(f),
     );
-    const preferred =
-      nsis.find(
-        (f) =>
-          f.name.toLowerCase().includes("qingzhi") && f.name.includes(version),
-      ) ||
-      nsis.find((f) => f.name.toLowerCase().includes("qingzhi")) ||
-      nsis.find((f) => f.name.includes(version));
-    if (preferred) items.push({ ...preferred, kind: "windows-nsis" });
-    else if (nsis[0]) items.push({ ...nsis[0], kind: "windows-nsis" });
+    const light = pickNsisArtifact(nsis, version, (n) => isTaggedSetup(n, "light"));
+    const full = pickNsisArtifact(nsis, version, (n) => isTaggedSetup(n, "full"));
+    const plain = pickNsisArtifact(nsis, version, isUntaggedSetup);
+    if (light) items.push({ ...light, kind: "windows-nsis-light" });
+    if (full) items.push({ ...full, kind: "windows-nsis-full" });
+    if (plain && !light && !full) {
+      items.push({ ...plain, kind: "windows-nsis" });
+    }
   }
 
   if (target === "linux" || target === "both") {
@@ -219,6 +329,95 @@ function findArtifacts(version, target) {
   return items;
 }
 
+function ensureWebView2OfflineInstaller() {
+  const dest = FILES.webview2;
+  if (fs.existsSync(dest) && fs.statSync(dest).size >= WEBVIEW2_MIN_BYTES) {
+    return dest;
+  }
+
+  const cacheRoot = path.join(process.env.LOCALAPPDATA || "", "tauri", "x64");
+  if (!cacheRoot || !fs.existsSync(cacheRoot)) {
+    throw new Error(
+      "完整包需要 WebView2 离线安装包，但未找到 src-tauri/resources/MicrosoftEdgeWebView2RuntimeInstallerX64.exe，也没有 Local\\tauri\\x64 缓存可复制。请先放入该文件后再打完整包。",
+    );
+  }
+
+  /** @type {{ path: string, size: number, mtime: number }[]} */
+  const candidates = [];
+  const stack = [cacheRoot];
+  while (stack.length) {
+    const cur = stack.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = path.join(cur, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+        continue;
+      }
+      if (
+        entry.isFile() &&
+        entry.name === "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+      ) {
+        try {
+          const st = fs.statSync(full);
+          if (st.size >= WEBVIEW2_MIN_BYTES) {
+            candidates.push({ path: full, size: st.size, mtime: st.mtimeMs });
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.mtime - a.mtime || b.size - a.size);
+  const best = candidates[0];
+  if (!best) {
+    throw new Error(
+      "完整包需要 WebView2 离线安装包，缓存中也没有可用文件。请将 MicrosoftEdgeWebView2RuntimeInstallerX64.exe 放到 src-tauri/resources/。",
+    );
+  }
+
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(best.path, dest);
+  return dest;
+}
+
+function promoteWinArtifact(variant, version) {
+  if (!fs.existsSync(NSIS_DIR)) {
+    throw new Error("未找到 NSIS 产物目录");
+  }
+  const files = listBundleFiles(NSIS_DIR, isUntaggedSetup);
+  const preferred =
+    pickNsisArtifact(files, version, () => true) ||
+    files[0] ||
+    null;
+  if (!preferred) {
+    throw new Error(`Windows ${variant} 打包完成，但未找到 *-setup.exe`);
+  }
+
+  const taggedName = preferred.name.replace(
+    /-setup\.exe$/i,
+    `-setup-${variant}.exe`,
+  );
+  const taggedPath = path.join(NSIS_DIR, taggedName);
+  if (path.resolve(preferred.path) !== path.resolve(taggedPath)) {
+    if (fs.existsSync(taggedPath)) fs.rmSync(taggedPath, { force: true });
+    fs.renameSync(preferred.path, taggedPath);
+  }
+  return {
+    name: taggedName,
+    path: taggedPath,
+    kind: variant === "light" ? "windows-nsis-light" : "windows-nsis-full",
+    mtime: Date.now(),
+  };
+}
+
 function toWslPath(winPath) {
   const resolved = path.resolve(winPath);
   const m = resolved.match(/^([A-Za-z]):\\(.*)$/);
@@ -230,6 +429,12 @@ function normalizeTarget(raw) {
   const t = String(raw || "win").toLowerCase();
   if (t === "linux" || t === "both" || t === "win") return t;
   throw new Error(`未知打包目标：${raw}（可选 win / linux / both）`);
+}
+
+function normalizeWinVariant(raw) {
+  const t = String(raw || "both").toLowerCase();
+  if (t === "light" || t === "full" || t === "both") return t;
+  throw new Error(`未知 Windows 包类型：${raw}（可选 light / full / both）`);
 }
 
 function startClean() {
@@ -379,11 +584,20 @@ function spawnLogged(step, opts, onLine) {
   });
 }
 
-function winBuildStep() {
+function winBuildStep(variant) {
+  if (variant === "light") {
+    return {
+      name: "Windows 轻量包",
+      variant: "light",
+      command: "npm run tauri:build:win:light",
+      display: "npm run tauri:build:win:light",
+    };
+  }
   return {
-    name: "Windows",
-    command: "npm run tauri:build:win",
-    display: "npm run tauri:build:win",
+    name: "Windows 完整包",
+    variant: "full",
+    command: "npm run tauri:build:win:full",
+    display: "npm run tauri:build:win:full",
   };
 }
 
@@ -447,40 +661,77 @@ function linuxBuildStep() {
   };
 }
 
-async function startBuild(target) {
+async function startBuild(target, winVariantRaw) {
   if (busy()) {
     throw new Error("已有任务在进行中");
   }
 
   const platform = normalizeTarget(target);
+  const winVariant =
+    platform === "linux" ? "both" : normalizeWinVariant(winVariantRaw);
   let progress = 2;
+  const winLabel =
+    winVariant === "light"
+      ? "Windows 轻量"
+      : winVariant === "full"
+        ? "Windows 完整"
+        : "Windows 轻量+完整";
   const label =
     platform === "both"
-      ? "Windows + Linux"
+      ? `${winLabel} + Linux`
       : platform === "linux"
         ? "Linux"
-        : "Windows";
+        : winLabel;
 
   broadcast("status", {
     running: true,
     kind: "build",
     target: platform,
+    winVariant,
     progress,
     message: `开始打包（${label}）…`,
   });
 
   const steps = [];
   if (platform === "win" || platform === "both") {
-    steps.push(winBuildStep());
+    if (winVariant === "light" || winVariant === "both") {
+      steps.push(winBuildStep("light"));
+    }
+    if (winVariant === "full" || winVariant === "both") {
+      steps.push(winBuildStep("full"));
+    }
   }
   if (platform === "linux" || platform === "both") {
     steps.push(linuxBuildStep());
   }
 
+  const version = currentVersion();
+
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     const base = Math.floor((i / steps.length) * 100);
     progress = Math.max(progress, base + 2);
+
+    if (step.variant === "full") {
+      try {
+        const wv = ensureWebView2OfflineInstaller();
+        broadcast("log", {
+          text: `# WebView2 离线安装包就绪：${wv}\n`,
+        });
+      } catch (e) {
+        broadcast("status", {
+          running: false,
+          kind: "build",
+          target: platform,
+          winVariant,
+          progress,
+          ok: false,
+          message: String(e.message || e),
+        });
+        return;
+      }
+    }
+
     broadcast("log", {
       text: `\n$ ${step.display || step.command}\n# —— ${step.name} ——\n`,
     });
@@ -488,6 +739,7 @@ async function startBuild(target) {
       running: true,
       kind: "build",
       target: platform,
+      winVariant,
       progress,
       message: `正在打包 ${step.name}…`,
     });
@@ -502,6 +754,7 @@ async function startBuild(target) {
         running: true,
         kind: "build",
         target: platform,
+        winVariant,
         progress,
         message: `[${step.name}] ${line.slice(0, 140)}`,
       });
@@ -512,22 +765,48 @@ async function startBuild(target) {
         running: false,
         kind: "build",
         target: platform,
+        winVariant,
         progress,
         ok: false,
         message: `${step.name} 打包失败（退出码 ${result.code}）`,
       });
       return;
     }
+
+    if (step.variant === "light" || step.variant === "full") {
+      try {
+        const promoted = promoteWinArtifact(step.variant, version);
+        broadcast("log", {
+          text: `# 已生成 ${promoted.name}\n`,
+        });
+      } catch (e) {
+        broadcast("status", {
+          running: false,
+          kind: "build",
+          target: platform,
+          winVariant,
+          progress,
+          ok: false,
+          message: String(e.message || e),
+        });
+        return;
+      }
+    }
   }
 
-  const version = currentVersion();
   const artifacts = findArtifacts(version, platform);
-  const installer = artifacts.find((a) => a.kind === "windows-nsis") || artifacts[0] || null;
+  const installer =
+    artifacts.find((a) => a.kind === "windows-nsis-light") ||
+    artifacts.find((a) => a.kind === "windows-nsis-full") ||
+    artifacts.find((a) => a.kind === "windows-nsis") ||
+    artifacts[0] ||
+    null;
 
   broadcast("status", {
     running: false,
     kind: "build",
     target: platform,
+    winVariant,
     progress: 100,
     ok: true,
     message: `打包完成（${label}）`,
@@ -578,13 +857,21 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "GET" && url.pathname === "/api/version") {
     const current = currentVersion();
+    const remote = await fetchRemoteVersions();
+    // Propose bumps from the newer of local / remote, so chips stay sensible.
+    const bumpBase = pickNewerVersion(current, remote.preferred) || current;
     sendJson(res, 200, {
       current,
       files: readVersions(),
-      propose: proposeNext(current),
+      propose: proposeNext(bumpBase),
+      remote,
       building: busy(),
       disk: diskUsage(),
       targets: ["win", "linux", "both"],
+      winVariants: ["light", "full", "both"],
+      webview2Ready:
+        fs.existsSync(FILES.webview2) &&
+        fs.statSync(FILES.webview2).size >= WEBVIEW2_MIN_BYTES,
       wslDistro: WSL_DISTRO,
       nodeModulesPresent: fs.existsSync(NODE_MODULES),
     });
@@ -598,8 +885,14 @@ const server = http.createServer(async (req, res) => {
         writeVersions(String(body.version).trim());
       }
       const target = normalizeTarget(body.target || "both");
-      void startBuild(target);
-      sendJson(res, 200, { ok: true, current: currentVersion(), target });
+      const winVariant = normalizeWinVariant(body.winVariant || "both");
+      void startBuild(target, winVariant);
+      sendJson(res, 200, {
+        ok: true,
+        current: currentVersion(),
+        target,
+        winVariant,
+      });
     } catch (e) {
       sendJson(res, 400, { ok: false, error: String(e.message || e) });
     }
@@ -658,7 +951,9 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, "127.0.0.1", () => {
   const url = `http://127.0.0.1:${PORT}/`;
   console.log(`青枝打包工具已启动：${url}`);
-  console.log("功能：Windows / Linux 打包、清理构建缓存、版本号同步");
+  console.log(
+    "功能：Windows 轻量/完整包、Linux 打包、清理构建缓存、版本号同步",
+  );
   if (process.platform === "win32") {
     spawn("cmd", ["/c", "start", "", url], {
       detached: true,

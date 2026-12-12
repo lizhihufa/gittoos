@@ -1,6 +1,6 @@
 [package]
 name = "qingzhi"
-version = "1.6.9"
+version = "1.6.15"
 description = "青枝 — 本地 Git 桌面工具"
 authors = ["理智护发"]
 edition = "2021"

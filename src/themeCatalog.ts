@@ -8,7 +8,6 @@ export type ThemeStyleId =
   | "tech"
   | "inkwash"
   | "cyberpunk"
-  | "skeuo"
   | "fantasy"
   | "custom";
 
@@ -89,52 +88,52 @@ const QINGZHI: LockedThemeStyleDef = {
   }),
 };
 
-/** 科技感 — soft holographic HUD, cold cyan, not overexposed. */
+/** 科技感 — cutout HUD pack, cold cyan, high-contrast labels. */
 const TECH: LockedThemeStyleDef = {
   id: "tech",
   label: "科技感",
-  blurb: "冷青全息 · 细网格扫描 · 半透发光面板",
+  blurb: "冷青全息面板 · 抠图卡片 · 高对比文字",
   locked: true,
   tokens: t({
     scheme: "dark",
-    bg: "#0a1420",
-    panel: "#122033",
-    surface: "#0e1a2a",
-    line: "#2a4258",
-    text: "#d7eaf8",
-    muted: "#7f9bb0",
+    bg: "#0a2030",
+    panel: "#122840",
+    surface: "#0e2032",
+    line: "#3a5a72",
+    text: "#eaf6ff",
+    muted: "#9bbfd4",
     accent: "#5ec8f0",
     accentHover: "#4ab6de",
-    danger: "#e57373",
+    danger: "#ff8a80",
     add: "#5dcea0",
-    del: "#e57373",
+    del: "#ff8a80",
     hunk: "#8ec5ff",
-    tabBg: "#152536",
+    tabBg: "#152a3c",
     controlBg: "#0c1826",
-    headerBg: "#152536",
-    btnBg: "#152536",
-    btnHoverBorder: "#3d5f78",
+    headerBg: "#152a3c",
+    btnBg: "#152a3c",
+    btnHoverBorder: "#4a7a96",
   }),
 };
 
-/** 水墨画 — rice paper, ink cyan lines, vermilion accent. */
+/** 水墨画 — cutout rice-paper pack, dark ink on light frames. */
 const INKWASH: LockedThemeStyleDef = {
   id: "inkwash",
   label: "水墨画",
-  blurb: "宣纸留白 · 淡墨晕染 · 朱砂点缀",
+  blurb: "宣纸抠图面板 · 墨色正文 · 朱砂强调",
   locked: true,
   tokens: t({
     scheme: "light",
-    bg: "#f4f1ea",
-    panel: "#fbf9f4",
-    surface: "#efebe3",
+    bg: "#e5e3dc",
+    panel: "#fbf8f2",
+    surface: "#e5e3dc",
     line: "#c5d0c8",
-    text: "#2a2e2c",
-    muted: "#6e7a74",
+    text: "#1f2422",
+    muted: "#5f6b64",
     accent: "#b5453a",
     accentHover: "#9a3a31",
     danger: "#b5453a",
-    add: "#5a7a66",
+    add: "#4f6f5c",
     del: "#b5453a",
     hunk: "#5f6e78",
     tabBg: "#ebe6dc",
@@ -145,20 +144,20 @@ const INKWASH: LockedThemeStyleDef = {
   }),
 };
 
-/** 赛博朋克 — dark + magenta/cyan neon, controlled. */
+/** 赛博朋克 — cutout neon pack, bright text on dark frames. */
 const CYBERPUNK: LockedThemeStyleDef = {
   id: "cyberpunk",
   label: "赛博朋克",
-  blurb: "青品霓虹 · 轻故障噪点 · 发光边框",
+  blurb: "青品霓虹抠图 · 深底亮字 · 故障光边",
   locked: true,
   tokens: t({
     scheme: "dark",
-    bg: "#0b0b14",
-    panel: "#141422",
-    surface: "#10101c",
-    line: "#322a48",
-    text: "#e6f4ff",
-    muted: "#8a90b0",
+    bg: "#110d2d",
+    panel: "#121428",
+    surface: "#0e1020",
+    line: "#3a3460",
+    text: "#eef6ff",
+    muted: "#a8a3d0",
     accent: "#2de2ff",
     accentHover: "#18c8e6",
     danger: "#ff3d9a",
@@ -169,52 +168,24 @@ const CYBERPUNK: LockedThemeStyleDef = {
     controlBg: "#0c0c16",
     headerBg: "#181828",
     btnBg: "#181828",
-    btnHoverBorder: "#4e3f6e",
+    btnHoverBorder: "#5a4a7a",
   }),
 };
 
-/** 极简拟物 — Morandi soft cyan, frosted, eye-friendly. */
-const SKEUO: LockedThemeStyleDef = {
-  id: "skeuo",
-  label: "极简拟物",
-  blurb: "莫兰迪浅青 · 磨砂圆角 · 柔阴影",
-  locked: true,
-  tokens: t({
-    scheme: "light",
-    bg: "#e6ecea",
-    panel: "#f2f5f3",
-    surface: "#dde5e2",
-    line: "#c7d2cd",
-    text: "#2c3834",
-    muted: "#6a7872",
-    accent: "#5a8f7b",
-    accentHover: "#4a7a68",
-    danger: "#b54a42",
-    add: "#5a8f7b",
-    del: "#b54a42",
-    hunk: "#5a7a8c",
-    tabBg: "#dce5e1",
-    controlBg: "#f7faf8",
-    headerBg: "#dce5e1",
-    btnBg: "#f7faf8",
-    btnHoverBorder: "#a3b5ad",
-  }),
-};
-
-/** 奇幻魔法 — cosmic glass, crystal charts, parchment relics. */
+/** 奇幻魔法 — cutout glass / crystal pack. */
 const FANTASY: LockedThemeStyleDef = {
   id: "fantasy",
   label: "奇幻魔法",
-  blurb: "星云璃光 · 水晶柱图 · 羊皮符文",
+  blurb: "星云璃光抠图 · 水晶卡片 · 高对比文字",
   locked: true,
   tokens: t({
     scheme: "dark",
-    bg: "#0a1426",
+    bg: "#0f1630",
     panel: "#121c36",
     surface: "#0e1730",
-    line: "#2f3f66",
-    text: "#e8f0ff",
-    muted: "#8e9bc4",
+    line: "#3a4a72",
+    text: "#eaf6ff",
+    muted: "#9eb6d8",
     accent: "#4fd1c5",
     accentHover: "#3db8ad",
     danger: "#ff6b9d",
@@ -388,7 +359,6 @@ export const THEME_STYLES: ThemeStyleDef[] = [
   TECH,
   INKWASH,
   CYBERPUNK,
-  SKEUO,
   FANTASY,
   CUSTOM,
 ];
@@ -398,7 +368,7 @@ export const DEFAULT_THEME_PALETTE: ThemePaletteId = "a";
 
 const STYLE_IDS = new Set<string>(THEME_STYLES.map((s) => s.id));
 const PALETTE_IDS = new Set<string>(["a", "b", "c", "d", "e", "f", "custom"]);
-const REMOVED_STYLES = new Set(["xuan", "aurora", "kiln"]);
+const REMOVED_STYLES = new Set(["xuan", "aurora", "kiln", "skeuo"]);
 
 export function isThemeStyleId(value: unknown): value is ThemeStyleId {
   return typeof value === "string" && STYLE_IDS.has(value);
