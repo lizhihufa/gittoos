@@ -97,9 +97,29 @@ pub struct StashInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TagRemotePresence {
+    /// Remote name, e.g. `origin` / `gitee`.
+    pub remote: String,
+    /// Human platform label: GitHub / Gitee / …
+    pub platform: String,
+    pub tip: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TagInfo {
     pub name: String,
     pub tip: String,
+    /// Present in local `refs/tags`.
+    #[serde(default = "default_true")]
+    pub local: bool,
+    /// Remotes where this tag currently exists (from `ls-remote`, best-effort).
+    #[serde(default)]
+    pub remotes: Vec<TagRemotePresence>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

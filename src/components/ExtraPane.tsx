@@ -10,7 +10,17 @@ import {
   parseRefBadges,
   type GraphRow,
 } from "../commitGraph";
-import type { CommitInfo, ReflogInfo, StashInfo, TagInfo } from "../types";
+import type {
+  CommitInfo,
+  ReflogInfo,
+  RemoteInfo,
+  StashInfo,
+  TagInfo,
+} from "../types";
+import {
+  labelRemotePlatform,
+  platformBadgeClass,
+} from "../remoteLabels";
 import { CommitGraphCell } from "./CommitGraphCell";
 import { ConflictEditor } from "./ConflictEditor";
 import { DiffLines } from "./DiffLines";
@@ -21,6 +31,8 @@ import {
   type ReleasePlatform,
 } from "./ReleaseManager";
 import { WikiManager } from "./WikiManager";
+import { CollabPane } from "./CollabPane";
+import type { CollabTab } from "../types";
 import {
   OverviewPane,
   type OverviewPlatform,
@@ -124,10 +136,11 @@ interface Props {
   tagMessage: string;
   onTagMessage: (value: string) => void;
   onCreateTag: () => void;
-  onPushTag: (name: string) => void;
-  onPushAllTags: () => void;
+  onPushTag: (name: string, remote: string) => void;
+  onPushAllTags: (remote: string) => void;
   onDeleteTag: (name: string) => void;
-  onDeleteRemoteTag: (name: string) => void;
+  onDeleteRemoteTag: (name: string, remote: string) => void;
+  remotes?: RemoteInfo[];
   compareLeft: string;
   compareRight: string;
   onCompareLeft: (value: string) => void;
@@ -163,6 +176,8 @@ interface Props {
   onReleasePlatform: (p: ReleasePlatform) => void;
   githubLoggedIn: boolean;
   giteeLoggedIn: boolean;
+  githubLogin?: string;
+  giteeLogin?: string;
   updateBusy: boolean;
   onUpdateBusy: (busy: boolean) => void;
   onNotice: (text: string | null) => void;
@@ -172,13 +187,266 @@ interface Props {
   releaseAllowed?: boolean;
   /** When false, Wiki pane actions are blocked (Settings → 权限). */
   wikiAllowed?: boolean;
-  onFeatureDenied?: (feature: "release" | "wiki") => void;
+  /** When false, Collab pane actions are blocked (Settings → 权限). */
+  collabAllowed?: boolean;
+  collabInitialTab?: CollabTab;
+  currentBranch?: string;
+  localBranchNames?: string[];
+  remoteBranches?: import("../types").RemoteBranchInfo[];
+  pushRemoteName?: string;
+  giteeRemoteName?: string;
+  onFeatureDenied?: (feature: "release" | "wiki" | "collab") => void;
+  onCollabRepoChanged?: () => void;
+  onOpenCollab?: (tab: CollabTab) => void;
   onConfigureReleaseRepo?: () => void;
   updateProgress: { percent: number; label: string } | null;
   /** Publish / save-notes progress — separate from app update banner. */
   releaseProgress?: { percent: number; label: string } | null;
   wikiProgress?: { percent: number; label: string } | null;
   locale?: string;
+}
+
+function TagsPaneView({
+  loc,
+  busy,
+  tags,
+  tagName,
+  onTagName,
+  tagMessage,
+  onTagMessage,
+  onCreateTag,
+  onPushTag,
+  onPushAllTags,
+  onDeleteTag,
+  onDeleteRemoteTag,
+  remotes,
+}: {
+  loc: string;
+  busy: boolean;
+  tags: TagInfo[];
+  tagName: string;
+  onTagName: (value: string) => void;
+  tagMessage: string;
+  onTagMessage: (value: string) => void;
+  onCreateTag: () => void;
+  onPushTag: (name: string, remote: string) => void;
+  onPushAllTags: (remote: string) => void;
+  onDeleteTag: (name: string) => void;
+  onDeleteRemoteTag: (name: string, remote: string) => void;
+  remotes: RemoteInfo[];
+}) {
+  const remoteOptions = useMemo(
+    () =>
+      remotes.map((r) => ({
+        name: r.name,
+        url: r.url,
+        platform: labelRemotePlatform(r.name, r.url),
+      })),
+    [remotes],
+  );
+
+  const [targetRemote, setTargetRemote] = useState("");
+
+  useEffect(() => {
+    if (remoteOptions.length === 0) {
+      setTargetRemote("");
+      return;
+    }
+    setTargetRemote((prev) => {
+      if (prev && remoteOptions.some((r) => r.name === prev)) return prev;
+      const github = remoteOptions.find((r) => r.platform === "GitHub");
+      const gitee = remoteOptions.find((r) => r.platform === "Gitee");
+      const origin = remoteOptions.find((r) => r.name === "origin");
+      return (github || origin || gitee || remoteOptions[0])!.name;
+    });
+  }, [remoteOptions]);
+
+  const targetMeta =
+    remoteOptions.find((r) => r.name === targetRemote) || null;
+  const targetPlatform = targetMeta?.platform || targetRemote || i18n(loc, "tags.noRemote");
+
+  return (
+    <div className="panel tags-pane">
+      <div className="tags-compose">
+        <div className="tags-compose-fields">
+          <label className="tags-field">
+            <span className="tags-field-label">
+              {i18n(loc, "tags.nameLabel")}
+            </span>
+            <input
+              value={tagName}
+              onChange={(e) => onTagName(e.target.value)}
+              placeholder={i18n(loc, "tags.namePh")}
+              disabled={busy}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <label className="tags-field">
+            <span className="tags-field-label">
+              {i18n(loc, "tags.annotateLabel")}
+            </span>
+            <input
+              value={tagMessage}
+              onChange={(e) => onTagMessage(e.target.value)}
+              placeholder={i18n(loc, "tags.annotatePh")}
+              disabled={busy}
+            />
+          </label>
+        </div>
+        <div className="tags-compose-actions">
+          <label className="tags-target">
+            <span className="tags-field-label">{i18n(loc, "tags.target")}</span>
+            <select
+              value={targetRemote}
+              disabled={busy || remoteOptions.length === 0}
+              onChange={(e) => setTargetRemote(e.target.value)}
+            >
+              {remoteOptions.length === 0 ? (
+                <option value="">{i18n(loc, "tags.noRemote")}</option>
+              ) : (
+                remoteOptions.map((r) => (
+                  <option key={r.name} value={r.name}>
+                    {r.platform} · {r.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="pane-btn pane-btn--primary"
+            disabled={busy || !tagName.trim()}
+            onClick={onCreateTag}
+          >
+            {i18n(loc, "tags.create")}
+          </button>
+          <button
+            type="button"
+            className="pane-btn pane-btn--soft"
+            disabled={busy || tags.length === 0 || !targetRemote}
+            onClick={() => onPushAllTags(targetRemote)}
+            title={i18n(loc, "tags.pushAllTitle")}
+          >
+            {i18n(loc, "tags.pushAll")} · {targetPlatform}
+          </button>
+        </div>
+      </div>
+
+      <div className="tags-list-head">
+        <strong>
+          {i18n(loc, "tags.listTitle")}
+          {tags.length > 0 ? (
+            <span className="tags-count">{tags.length}</span>
+          ) : null}
+        </strong>
+        <span className="muted small">{i18n(loc, "tags.hint")}</span>
+      </div>
+
+      {tags.length === 0 ? (
+        <div className="tags-empty muted">{i18n(loc, "tags.empty")}</div>
+      ) : (
+        <ul className="tags-list">
+          {tags.map((tag) => {
+            const isLocal = tag.local !== false;
+            const present = tag.remotes || [];
+            const presentNames = new Set(present.map((r) => r.remote));
+            const localOnly = isLocal && present.length === 0;
+            const remoteOnly = !isLocal && present.length > 0;
+            const missingRemotes = remoteOptions.filter(
+              (r) => !presentNames.has(r.name),
+            );
+            return (
+              <li key={tag.name} className="tags-item">
+                <div className="tags-item-info">
+                  <div className="tags-item-title">
+                    <span className="tags-item-name">{tag.name}</span>
+                    {tag.tip ? (
+                      <code className="tags-item-tip">{tag.tip}</code>
+                    ) : null}
+                  </div>
+                  <div className="tags-item-places">
+                    {isLocal && (
+                      <span
+                        className={`remote-platform-badge is-local${
+                          localOnly ? " is-local-only" : ""
+                        }`}
+                      >
+                        {localOnly
+                          ? i18n(loc, "tags.localOnly")
+                          : i18n(loc, "tags.local")}
+                      </span>
+                    )}
+                    {remoteOnly && (
+                      <span className="remote-platform-badge is-other">
+                        {i18n(loc, "tags.remoteOnly")}
+                      </span>
+                    )}
+                    {present.map((r) => (
+                      <span
+                        key={`${tag.name}:${r.remote}`}
+                        className={`remote-platform-badge ${platformBadgeClass(
+                          r.platform,
+                        )}`}
+                        title={`${r.platform} · ${r.remote}${
+                          r.tip ? ` · ${r.tip}` : ""
+                        }`}
+                      >
+                        {r.platform}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="tags-item-actions">
+                  {isLocal &&
+                    missingRemotes.map((r) => (
+                      <button
+                        key={`push:${tag.name}:${r.name}`}
+                        type="button"
+                        className="pane-btn pane-btn--soft pane-btn--sm"
+                        disabled={busy}
+                        title={`${r.platform} · ${r.name}`}
+                        onClick={() => onPushTag(tag.name, r.name)}
+                      >
+                        {i18n(loc, "tags.pushTo").replace(
+                          "{platform}",
+                          r.platform,
+                        )}
+                      </button>
+                    ))}
+                  {present.map((r) => (
+                    <button
+                      key={`delr:${tag.name}:${r.remote}`}
+                      type="button"
+                      className="pane-btn pane-btn--ghost pane-btn--sm"
+                      disabled={busy}
+                      title={i18n(loc, "tags.deleteRemoteTitle")}
+                      onClick={() => onDeleteRemoteTag(tag.name, r.remote)}
+                    >
+                      {i18n(loc, "tags.deleteRemoteOn").replace(
+                        "{platform}",
+                        r.platform,
+                      )}
+                    </button>
+                  ))}
+                  {isLocal && (
+                    <button
+                      type="button"
+                      className="pane-btn pane-btn--danger pane-btn--sm"
+                      disabled={busy}
+                      onClick={() => onDeleteTag(tag.name)}
+                    >
+                      {i18n(loc, "tags.delete")}
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 export function ExtraPane(props: Props) {
@@ -334,6 +602,7 @@ export function ExtraPane(props: Props) {
           platform={props.overviewPlatform ?? "local"}
           onPlatform={(p) => props.onOverviewPlatform?.(p)}
           onOpenAuth={props.onOpenAuth}
+          onOpenCollab={props.onOpenCollab}
         />
       )}
       {props.pane === "diff" &&
@@ -874,77 +1143,21 @@ export function ExtraPane(props: Props) {
         </div>
       )}
       {props.pane === "tags" && (
-        <div className="panel pad-block">
-          <div className="new-branch">
-            <input
-              value={props.tagName}
-              onChange={(e) => props.onTagName(e.target.value)}
-              placeholder={i18n(loc, "tags.namePh")}
-            />
-            <button
-              type="button"
-              className="primary"
-              disabled={props.busy || !props.tagName.trim()}
-              onClick={props.onCreateTag}
-            >
-              {i18n(loc, "tags.create")}
-            </button>
-            <button
-              type="button"
-              disabled={props.busy || props.tags.length === 0}
-              onClick={props.onPushAllTags}
-              title={i18n(loc, "tags.pushAllTitle")}
-            >
-              {i18n(loc, "tags.pushAll")}
-            </button>
-          </div>
-          <input
-            className="tag-message-input"
-            value={props.tagMessage}
-            onChange={(e) => props.onTagMessage(e.target.value)}
-            placeholder={i18n(loc, "tags.annotatePh")}
-            disabled={props.busy}
-          />
-          <ul className="record-list">
-            {props.tags.length === 0 && (
-              <li className="muted pad">{i18n(loc, "tags.empty")}</li>
-            )}
-            {props.tags.map((tag) => (
-              <li key={tag.name} className="stash-row">
-                <span>
-                  {tag.name}{" "}
-                  <span className="muted small">{tag.tip}</span>
-                </span>
-                <span className="row-actions">
-                  <button
-                    type="button"
-                    disabled={props.busy}
-                    onClick={() => props.onPushTag(tag.name)}
-                  >
-                    {i18n(loc, "tags.push")}
-                  </button>
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={props.busy}
-                    onClick={() => props.onDeleteTag(tag.name)}
-                  >
-                    {i18n(loc, "tags.delete")}
-                  </button>
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={props.busy}
-                    title={i18n(loc, "tags.deleteRemoteTitle")}
-                    onClick={() => props.onDeleteRemoteTag(tag.name)}
-                  >
-                    {i18n(loc, "tags.deleteRemote")}
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <TagsPaneView
+          loc={loc}
+          busy={props.busy}
+          tags={props.tags}
+          tagName={props.tagName}
+          onTagName={props.onTagName}
+          tagMessage={props.tagMessage}
+          onTagMessage={props.onTagMessage}
+          onCreateTag={props.onCreateTag}
+          onPushTag={props.onPushTag}
+          onPushAllTags={props.onPushAllTags}
+          onDeleteTag={props.onDeleteTag}
+          onDeleteRemoteTag={props.onDeleteRemoteTag}
+          remotes={props.remotes || []}
+        />
       )}
       {props.pane === "terminal" && (
         <Terminal
@@ -1002,6 +1215,37 @@ export function ExtraPane(props: Props) {
           onFeatureDenied={() => props.onFeatureDenied?.("wiki")}
           onConfigureRepo={props.onConfigureReleaseRepo}
           progress={props.wikiProgress ?? null}
+          locale={loc}
+        />
+      )}
+      {props.pane === "collab" && (
+        <CollabPane
+          platform={props.releasePlatform}
+          onPlatform={props.onReleasePlatform}
+          owner={props.releaseOwner}
+          repo={props.releaseRepo}
+          giteeOwner={props.releaseGiteeOwner}
+          giteeRepo={props.releaseGiteeRepo}
+          githubLoggedIn={props.githubLoggedIn}
+          giteeLoggedIn={props.giteeLoggedIn}
+          githubLogin={props.githubLogin || ""}
+          giteeLogin={props.giteeLogin || ""}
+          currentBranch={props.currentBranch || ""}
+          branches={props.localBranchNames || []}
+          remoteBranches={props.remoteBranches || []}
+          repoPath={props.overviewRepoPath ?? null}
+          remoteName={props.pushRemoteName || "origin"}
+          giteeRemoteName={props.giteeRemoteName || "gitee"}
+          initialTab={props.collabInitialTab}
+          busy={props.busy || props.updateBusy}
+          onBusy={props.onUpdateBusy}
+          onNotice={props.onNotice}
+          onError={props.onError}
+          onOpenAuth={props.onOpenAuth}
+          featureAllowed={props.collabAllowed !== false}
+          onFeatureDenied={() => props.onFeatureDenied?.("collab")}
+          onConfigureRepo={props.onConfigureReleaseRepo}
+          onRepoChanged={props.onCollabRepoChanged}
           locale={loc}
         />
       )}

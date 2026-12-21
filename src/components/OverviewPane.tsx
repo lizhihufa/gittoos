@@ -66,6 +66,7 @@ type Props = {
   platform: OverviewPlatform;
   onPlatform: (p: OverviewPlatform) => void;
   onOpenAuth: (provider: "github" | "gitee") => void;
+  onOpenCollab?: (tab: "members" | "prs" | "issues") => void;
 };
 
 function dayKey(dateStr: string): string {
@@ -607,14 +608,22 @@ export function OverviewPane(props: Props) {
                 <div className={themeCardClass(skin, "crystal")}>
                   <h5>{i18n(loc, "overview.board")}</h5>
                   <div className="overview-board">
-                    <div className="overview-board-cell">
+                    <button
+                      type="button"
+                      className="overview-board-cell overview-board-hit"
+                      onClick={() => props.onOpenCollab?.("issues")}
+                    >
                       <span className="muted small">{i18n(loc, "overview.issues")}</span>
                       <strong>{openIssuesOnly}</strong>
-                    </div>
-                    <div className="overview-board-cell">
+                    </button>
+                    <button
+                      type="button"
+                      className="overview-board-cell overview-board-hit"
+                      onClick={() => props.onOpenCollab?.("prs")}
+                    >
                       <span className="muted small">{i18n(loc, "overview.prs")}</span>
                       <strong>{stats.openPrs ?? 0}</strong>
-                    </div>
+                    </button>
                   </div>
                   <div className="overview-board-stack" aria-hidden>
                     {openIssuesOnly + (stats.openPrs ?? 0) > 0 ? (

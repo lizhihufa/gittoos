@@ -6,6 +6,7 @@ export type FeaturePermKey =
   | "publishRemote"
   | "release"
   | "wiki"
+  | "collab"
   | "mirror"
   | "destructive"
   | "terminal";
@@ -18,6 +19,7 @@ export const FEATURE_PERM_KEYS: FeaturePermKey[] = [
   "publishRemote",
   "release",
   "wiki",
+  "collab",
   "mirror",
   "destructive",
   "terminal",
@@ -29,6 +31,7 @@ export const DEFAULT_FEATURE_PERMISSIONS: FeaturePermissions = {
   publishRemote: true,
   release: true,
   wiki: true,
+  collab: true,
   mirror: true,
   destructive: true,
   terminal: true,
@@ -67,6 +70,12 @@ export const FEATURE_PERM_META: Record<
     descZh: "同步、初始化、保存与推送仓库 Wiki",
     titleEn: "Wiki editing",
     descEn: "Sync, init, save, and push repository wiki",
+  },
+  collab: {
+    titleZh: "协同开发",
+    descZh: "成员、Pull Request / 合并请求、Issues",
+    titleEn: "Collaboration",
+    descEn: "Members, pull requests, and issues",
   },
   mirror: {
     titleZh: "镜像同步",

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { normalizeRemoteUrl } from "../githubRepo";
 import { t as i18n } from "../i18n";
 import type { RemoteInfo } from "../types";
 
@@ -59,8 +60,8 @@ export function IdentityRemotePane({
   useEffect(() => {
     setName(initialName);
     setEmail(initialEmail);
-    setRemote(initialRemote);
-    setClone(initialClone);
+    setRemote(normalizeRemoteUrl(initialRemote));
+    setClone(normalizeRemoteUrl(initialClone));
   }, [repoPath, initialName, initialEmail, initialRemote, initialClone]);
 
   useEffect(() => {
@@ -188,7 +189,7 @@ export function IdentityRemotePane({
               type="button"
               disabled={busy || !canAddExtra}
               onClick={() => {
-                onAddRemote(extraName.trim(), extraUrl.trim());
+                onAddRemote(extraName.trim(), normalizeRemoteUrl(extraUrl));
                 setExtraName("");
                 setExtraUrl("");
               }}
@@ -214,8 +215,8 @@ export function IdentityRemotePane({
             onSave({
               name,
               email,
-              remote,
-              clone,
+              remote: normalizeRemoteUrl(remote),
+              clone: normalizeRemoteUrl(clone),
               saveGlobally,
             })
           }

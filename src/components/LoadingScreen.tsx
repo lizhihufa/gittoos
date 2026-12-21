@@ -65,7 +65,9 @@ export function LoadingScreen({
       </div>
 
       <div className="boot-center">
-        <ThemeBrandIcon styleId={styleId} size={256} className="boot-mark" />
+        <div className="boot-mark-frame" aria-hidden>
+          <ThemeBrandIcon styleId={styleId} size={256} className="boot-mark" />
+        </div>
         <p className="boot-brand">{i18n(loc, "brand.name")}</p>
         <h2 className="boot-title">{folderName}</h2>
         <p className="boot-label">

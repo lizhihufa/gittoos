@@ -864,24 +864,167 @@ fn clear_system_credentials(provider: Provider, login: &str) {
     if login.is_empty() {
         return;
     }
-    // Prefer GCM account removal for GitHub (this is what keeps "Select an account").
+    let _ = erase_system_credential_entry(provider, login);
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemCredentialEntry {
+    pub provider: String,
+    pub account: String,
+    pub source: String,
+    pub preferred: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemCredentials {
+    pub entries: Vec<SystemCredentialEntry>,
+    pub preferred_github: String,
+    pub tip: String,
+}
+
+fn preferred_github_username() -> String {
+    let git = match ensure_git() {
+        Ok(g) => g,
+        Err(_) => return String::new(),
+    };
+    let mut cmd = Command::new(&git.path);
+    cmd.args([
+        "config",
+        "--global",
+        "--get",
+        "credential.https://github.com.username",
+    ])
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+    crate::process_win::hide_console(&mut cmd);
+    let output = match cmd.output() {
+        Ok(o) => o,
+        Err(_) => return String::new(),
+    };
+    if !output.status.success() {
+        return String::new();
+    }
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn list_gcm_github_accounts(git: &GitBinary) -> Vec<String> {
+    let mut cmd = Command::new(&git.path);
+    cmd.args(["credential-manager", "github", "list", "--no-ui"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    crate::process_win::hide_console(&mut cmd);
+    let output = match cmd.output() {
+        Ok(o) => o,
+        Err(_) => return Vec::new(),
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(windows)]
+fn list_cmdkey_accounts_for_host(host: &str) -> Vec<String> {
+    let mut cmd = Command::new("cmdkey");
+    cmd.arg("/list")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    crate::process_win::hide_console(&mut cmd);
+    let output = match cmd.output() {
+        Ok(o) => o,
+        Err(_) => return Vec::new(),
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let host_lc = host.to_ascii_lowercase();
+    let mut accounts = Vec::new();
+    let mut current_target = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("目标:") || lower.starts_with("target:") {
+            current_target = trimmed
+                .split_once(':')
+                .map(|(_, rest)| rest.trim().to_string())
+                .unwrap_or_default();
+            continue;
+        }
+        if !(lower.starts_with("用户:") || lower.starts_with("user:")) {
+            continue;
+        }
+        if !current_target.to_ascii_lowercase().contains(&host_lc) {
+            continue;
+        }
+        let user = trimmed
+            .split_once(':')
+            .map(|(_, rest)| rest.trim())
+            .unwrap_or("")
+            .to_string();
+        if user.is_empty() {
+            continue;
+        }
+        // Targets like git:https://x-access-token@github.com also encode the account.
+        if let Some(at) = current_target.find('@') {
+            let before = &current_target[..at];
+            if let Some(idx) = before.rfind("://") {
+                let embedded = before[idx + 3..].trim();
+                if !embedded.is_empty()
+                    && !accounts.iter().any(|a: &String| a.eq_ignore_ascii_case(embedded))
+                {
+                    accounts.push(embedded.to_string());
+                }
+            }
+        }
+        if !accounts.iter().any(|a: &String| a.eq_ignore_ascii_case(&user)) {
+            accounts.push(user);
+        }
+    }
+    accounts
+}
+
+#[cfg(not(windows))]
+fn list_cmdkey_accounts_for_host(_host: &str) -> Vec<String> {
+    Vec::new()
+}
+
+fn erase_system_credential_entry(provider: Provider, account: &str) -> Result<(), GitError> {
+    let account = account.trim();
+    if account.is_empty() {
+        return Err(GitError::InvalidInput("账号名不能为空".to_string()));
+    }
     if provider == Provider::Github {
-        let git = match ensure_git() {
-            Ok(g) => g,
-            Err(_) => return,
-        };
+        let git = ensure_git()?;
         let mut logout = Command::new(&git.path);
         logout
-            .args(["credential-manager", "github", "logout", login, "--no-ui"])
+            .args([
+                "credential-manager",
+                "github",
+                "logout",
+                account,
+                "--no-ui",
+            ])
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         crate::process_win::hide_console(&mut logout);
         let _ = logout.status();
     }
-    // Also erase generic host / user@host entries (ignore failures / hangs via short wait).
     let targets = [
         format!("git:https://{}", provider.host()),
-        format!("git:https://{login}@{}", provider.host()),
+        format!("git:https://{account}@{}", provider.host()),
+        format!("LegacyGeneric:target=git:https://{}", provider.host()),
+        format!(
+            "LegacyGeneric:target=git:https://{account}@{}",
+            provider.host()
+        ),
     ];
     for target in targets {
         let mut cmdkey = Command::new("cmdkey");
@@ -892,7 +1035,156 @@ fn clear_system_credentials(provider: Provider, login: &str) {
         crate::process_win::hide_console(&mut cmdkey);
         let _ = cmdkey.status();
     }
-    // Avoid `git credential reject` here — GCM may hang the UI thread.
+    Ok(())
+}
+
+pub fn auth_list_system_credentials() -> Result<SystemCredentials, GitError> {
+    let preferred = preferred_github_username();
+    let mut entries: Vec<SystemCredentialEntry> = Vec::new();
+
+    if let Ok(git) = ensure_git() {
+        for account in list_gcm_github_accounts(&git) {
+            let preferred_flag = !preferred.is_empty()
+                && account.eq_ignore_ascii_case(&preferred);
+            entries.push(SystemCredentialEntry {
+                provider: "github".into(),
+                account,
+                source: "Git Credential Manager".into(),
+                preferred: preferred_flag,
+            });
+        }
+    }
+
+    for account in list_cmdkey_accounts_for_host("github.com") {
+        if entries
+            .iter()
+            .any(|e| e.provider == "github" && e.account.eq_ignore_ascii_case(&account))
+        {
+            continue;
+        }
+        let preferred_flag =
+            !preferred.is_empty() && account.eq_ignore_ascii_case(&preferred);
+        entries.push(SystemCredentialEntry {
+            provider: "github".into(),
+            account,
+            source: "Windows 凭证".into(),
+            preferred: preferred_flag,
+        });
+    }
+
+    for account in list_cmdkey_accounts_for_host("gitee.com") {
+        entries.push(SystemCredentialEntry {
+            provider: "gitee".into(),
+            account,
+            source: "Windows 凭证".into(),
+            preferred: false,
+        });
+    }
+
+    let github_count = entries.iter().filter(|e| e.provider == "github").count();
+    let tip = if github_count > 1 {
+        "检测到多个 GitHub 系统凭据（例如 lizhihufa 与 x-access-token）。推拉时可能弹出「选择账号」——删除多余项，或设为默认即可。".to_string()
+    } else if entries.is_empty() {
+        "暂无系统级 Git 凭据。可用上方「用 Git 登录」写入。".to_string()
+    } else {
+        "这些是本机 Git Credential Manager / Windows 凭证里的条目，与青枝「已保存账号」互补。".to_string()
+    };
+
+    Ok(SystemCredentials {
+        entries,
+        preferred_github: preferred,
+        tip,
+    })
+}
+
+pub fn auth_erase_system_credential(
+    provider_raw: &str,
+    account: &str,
+) -> Result<SystemCredentials, GitError> {
+    let provider = Provider::parse(provider_raw)?;
+    erase_system_credential_entry(provider, account)?;
+    // If we deleted the preferred account, clear the preference.
+    if provider == Provider::Github {
+        let preferred = preferred_github_username();
+        if !preferred.is_empty() && preferred.eq_ignore_ascii_case(account.trim()) {
+            let _ = auth_clear_preferred_github();
+        }
+    }
+    auth_list_system_credentials()
+}
+
+pub fn auth_prefer_system_credential(
+    provider_raw: &str,
+    account: &str,
+) -> Result<SystemCredentials, GitError> {
+    let provider = Provider::parse(provider_raw)?;
+    if provider != Provider::Github {
+        return Err(GitError::InvalidInput(
+            "目前仅支持将 GitHub 账号设为默认".to_string(),
+        ));
+    }
+    let account = account.trim();
+    if account.is_empty() {
+        return Err(GitError::InvalidInput("账号名不能为空".to_string()));
+    }
+    let git = ensure_git()?;
+    let mut cmd = Command::new(&git.path);
+    cmd.args([
+        "config",
+        "--global",
+        "credential.https://github.com.username",
+        account,
+    ])
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped());
+    crate::process_win::hide_console(&mut cmd);
+    let output = cmd.output().map_err(|e| GitError::Io {
+        path: git.path.display().to_string(),
+        message: e.to_string(),
+    })?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(GitError::InvalidInput(format!(
+            "设置默认账号失败：{err}"
+        )));
+    }
+    auth_list_system_credentials()
+}
+
+fn auth_clear_preferred_github() -> Result<(), GitError> {
+    let git = ensure_git()?;
+    let mut cmd = Command::new(&git.path);
+    cmd.args([
+        "config",
+        "--global",
+        "--unset",
+        "credential.https://github.com.username",
+    ])
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+    crate::process_win::hide_console(&mut cmd);
+    let _ = cmd.status();
+    Ok(())
+}
+
+pub fn auth_open_system_credential_manager() -> Result<String, GitError> {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("control");
+        cmd.args(["/name", "Microsoft.CredentialManager"]);
+        crate::process_win::hide_console(&mut cmd);
+        match cmd.spawn() {
+            Ok(_) => Ok("已打开 Windows 凭证管理器".to_string()),
+            Err(e) => Err(GitError::Io {
+                path: "control".into(),
+                message: e.to_string(),
+            }),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Ok("当前系统请在系统设置中管理 Git 凭据".to_string())
+    }
 }
 
 fn persist_session(
@@ -1206,6 +1498,19 @@ pub struct HostingRepo {
     pub created: bool,
 }
 
+/// Ensure exactly one trailing `.git` (avoids `…/repo.git.git` when html_url already ends with it).
+fn ensure_clone_url(html_or_clone: &str) -> String {
+    let mut u = html_or_clone.trim().trim_end_matches('/').to_string();
+    while u.to_ascii_lowercase().ends_with(".git") {
+        u.truncate(u.len().saturating_sub(4));
+    }
+    if u.is_empty() {
+        return u;
+    }
+    u.push_str(".git");
+    u
+}
+
 /// 在 GitHub / Gitee 上创建空仓库；若已存在则直接返回地址。
 pub fn create_or_get_hosting_repo(
     provider_raw: &str,
@@ -1313,7 +1618,8 @@ pub fn create_or_get_hosting_repo(
                             clone_url: body
                                 .get("html_url")
                                 .and_then(|v| v.as_str())
-                                .map(|u| format!("{u}.git"))
+                                .map(ensure_clone_url)
+                                .filter(|u| !u.is_empty())
                                 .unwrap_or_else(|| {
                                     format!("https://gitee.com/{login}/{name}.git")
                                 }),
@@ -1436,7 +1742,7 @@ pub fn create_or_get_hosting_repo(
                 clone_url: if html_url.is_empty() {
                     format!("https://gitee.com/{full_name}.git")
                 } else {
-                    format!("{html_url}.git")
+                    ensure_clone_url(&html_url)
                 },
                 created: true,
             })

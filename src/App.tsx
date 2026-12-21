@@ -71,6 +71,7 @@ import {
 } from "./recent";
 import { clearRepoCache, loadRepoCache, saveRepoCache } from "./repoCache";
 import {
+  normalizeRemoteUrl,
   parseGiteeOwnerRepo,
   parseGithubOwnerRepo,
 } from "./githubRepo";
@@ -656,7 +657,7 @@ export default function App() {
       mergedRemotes.find((remote) => remote.name === "origin") ??
       mergedRemotes.find((remote) => /github\.com/i.test(remote.url)) ??
       mergedRemotes[0];
-    setRemoteUrl(origin?.url ?? "");
+    setRemoteUrl(normalizeRemoteUrl(origin?.url ?? ""));
   }, []);
 
   const refresh = useCallback(
@@ -796,6 +797,9 @@ export default function App() {
     useState<ReleasePlatform>("github");
   const [overviewPlatform, setOverviewPlatform] =
     useState<OverviewPlatform>("local");
+  const [collabInitialTab, setCollabInitialTab] = useState<
+    "members" | "prs" | "issues" | "board"
+  >("members");
   const [mirrorInstalls, setMirrorInstalls] = useState<MirrorInstallRecord[]>(
     () => loadMirrorInstalls(),
   );
@@ -1436,8 +1440,8 @@ export default function App() {
   function saveIdentityAndRemote(draft: IdentityRemoteDraft) {
     const name = draft.name.trim();
     const email = draft.email.trim();
-    const remote = draft.remote.trim();
-    const clone = draft.clone.trim();
+    const remote = normalizeRemoteUrl(draft.remote.trim());
+    const clone = normalizeRemoteUrl(draft.clone.trim());
 
     saveCloneUrl(clone);
     setCloneUrl(clone);
@@ -2304,7 +2308,7 @@ export default function App() {
       authHint={authHint}
       onDismissNotice={() => setNotice(null)}
       onDismissError={() => {
-        setError(null);
+    setError(null);
         setAuthHint(null);
       }}
       onOpenAuth={openSettingsAuth}
@@ -2662,272 +2666,272 @@ export default function App() {
                   updateRepoOwner={UPDATE_REPO_OWNER}
                   updateRepoName={UPDATE_REPO_NAME}
                   onClearCache={() => {
-                    clearRepoCache();
-                    setNotice("已清空仓库缓存");
-                  }}
+                        clearRepoCache();
+                        setNotice("已清空仓库缓存");
+                      }}
                   onInstallMirror={() => {
-                    if (!repoPath) return;
-                    if (!ensureFeature("mirror")) return;
-                    if (
-                      !requirePlatformLogin(
-                        "github",
-                        "安装 GitHub Actions 镜像",
-                      )
-                    )
-                      return;
-                    if (
-                      !requirePlatformLogin(
-                        "gitee",
-                        "安装 GitHub Actions 镜像",
-                      )
-                    )
-                      return;
-                    setMirrorProgress({ percent: 2, label: "准备安装…" });
-                    void runAction(async () => {
-                      try {
-                        const result = await api.setupActionsMirror(
-                          repoPath,
-                          true,
-                        );
-                        if (
-                          result.secretsUrl &&
-                          !result.secretConfigured
-                        ) {
-                          void openUrl(result.secretsUrl);
-                        }
-                        updatePrefs({ mirrorSyncMethod: "actions" });
-                        const id = mirrorInstallId(
-                          result.githubOwner,
-                          result.githubRepo,
-                        );
-                        const record: MirrorInstallRecord = {
-                          id,
-                          repoPath,
-                          githubOwner: result.githubOwner,
-                          githubRepo: result.githubRepo,
-                          giteeFullName: result.giteeFullName,
-                          giteeUrl: result.giteeUrl,
-                          installedAt: Date.now(),
-                          connection: result.secretConfigured
-                            ? "ok"
-                            : "warn",
-                          connectionDetail: result.secretConfigured
-                            ? "已安装（Secrets 已写入）"
-                            : "已安装（Secrets 未自动写入）",
-                          lastCheckedAt: Date.now(),
-                        };
-                        setMirrorInstalls((prev) => {
-                          const next = upsertMirrorInstall(prev, record);
-                          saveMirrorInstalls(next);
-                          return next;
-                        });
-                        return result.message;
-                      } finally {
-                        window.setTimeout(
-                          () => setMirrorProgress(null),
-                          800,
-                        );
-                      }
-                    }, "正在一键安装双向 Actions 镜像…");
-                  }}
-                  onVerifyAll={() => {
-                    if (!repoPath) return;
-                    setMirrorListBusy(true);
-                    setMirrorProgress({
-                      percent: 5,
-                      label: "检查全部安装…",
-                    });
-                    void (async () => {
-                      try {
-                        const health =
-                          await api.verifyActionsMirror(repoPath);
-                        const id = mirrorInstallId(
-                          health.githubOwner,
-                          health.githubRepo,
-                        );
-                        setMirrorInstalls((prev) => {
-                          const next = prev.map((item) => {
-                            if (item.id !== id && item.repoPath !== repoPath)
-                              return item;
-                            return {
-                              ...item,
-                              giteeFullName:
-                                health.giteeFullName || item.giteeFullName,
-                              connection:
-                                health.level === "ok"
-                                  ? ("ok" as const)
-                                  : health.level === "warn"
-                                    ? ("warn" as const)
-                                    : ("error" as const),
-                              connectionDetail: health.detail,
-                              lastCheckedAt: Date.now(),
-                            };
-                          });
+                          if (!repoPath) return;
+                          if (!ensureFeature("mirror")) return;
                           if (
-                            !next.some((x) => x.id === id) &&
-                            (health.forwardLocal || health.reverseLocal)
-                          ) {
-                            next.unshift({
-                              id,
-                              repoPath,
-                              githubOwner: health.githubOwner,
-                              githubRepo: health.githubRepo,
-                              giteeFullName: health.giteeFullName,
-                              giteeUrl: "",
-                              installedAt: Date.now(),
-                              connection:
-                                health.level === "ok"
+                            !requirePlatformLogin(
+                              "github",
+                              "安装 GitHub Actions 镜像",
+                            )
+                          )
+                            return;
+                          if (
+                            !requirePlatformLogin(
+                              "gitee",
+                              "安装 GitHub Actions 镜像",
+                            )
+                          )
+                            return;
+                          setMirrorProgress({ percent: 2, label: "准备安装…" });
+                  void runAction(async () => {
+                            try {
+                              const result = await api.setupActionsMirror(
+                                repoPath,
+                                true,
+                              );
+                              if (
+                                result.secretsUrl &&
+                                !result.secretConfigured
+                              ) {
+                                void openUrl(result.secretsUrl);
+                              }
+                              updatePrefs({ mirrorSyncMethod: "actions" });
+                              const id = mirrorInstallId(
+                                result.githubOwner,
+                                result.githubRepo,
+                              );
+                              const record: MirrorInstallRecord = {
+                                id,
+                                repoPath,
+                                githubOwner: result.githubOwner,
+                                githubRepo: result.githubRepo,
+                                giteeFullName: result.giteeFullName,
+                                giteeUrl: result.giteeUrl,
+                                installedAt: Date.now(),
+                                connection: result.secretConfigured
                                   ? "ok"
+                                  : "warn",
+                                connectionDetail: result.secretConfigured
+                                  ? "已安装（Secrets 已写入）"
+                                  : "已安装（Secrets 未自动写入）",
+                                lastCheckedAt: Date.now(),
+                              };
+                              setMirrorInstalls((prev) => {
+                                const next = upsertMirrorInstall(prev, record);
+                                saveMirrorInstalls(next);
+                                return next;
+                              });
+                              return result.message;
+                            } finally {
+                              window.setTimeout(
+                                () => setMirrorProgress(null),
+                                800,
+                              );
+                            }
+                          }, "正在一键安装双向 Actions 镜像…");
+                        }}
+                  onVerifyAll={() => {
+                          if (!repoPath) return;
+                          setMirrorListBusy(true);
+                          setMirrorProgress({
+                            percent: 5,
+                            label: "检查全部安装…",
+                          });
+                          void (async () => {
+                            try {
+                              const health =
+                                await api.verifyActionsMirror(repoPath);
+                              const id = mirrorInstallId(
+                                health.githubOwner,
+                                health.githubRepo,
+                              );
+                              setMirrorInstalls((prev) => {
+                                const next = prev.map((item) => {
+                                  if (item.id !== id && item.repoPath !== repoPath)
+                                    return item;
+                                  return {
+                                    ...item,
+                                    giteeFullName:
+                                      health.giteeFullName || item.giteeFullName,
+                                    connection:
+                                      health.level === "ok"
+                                        ? ("ok" as const)
+                                        : health.level === "warn"
+                                          ? ("warn" as const)
+                                          : ("error" as const),
+                                    connectionDetail: health.detail,
+                                    lastCheckedAt: Date.now(),
+                                  };
+                                });
+                                if (
+                                  !next.some((x) => x.id === id) &&
+                                  (health.forwardLocal || health.reverseLocal)
+                                ) {
+                                  next.unshift({
+                                    id,
+                                    repoPath,
+                                    githubOwner: health.githubOwner,
+                                    githubRepo: health.githubRepo,
+                                    giteeFullName: health.giteeFullName,
+                                    giteeUrl: "",
+                                    installedAt: Date.now(),
+                                    connection:
+                                      health.level === "ok"
+                                        ? "ok"
+                                        : health.level === "warn"
+                                          ? "warn"
+                                          : "error",
+                                    connectionDetail: health.detail,
+                                    lastCheckedAt: Date.now(),
+                                  });
+                                }
+                                saveMirrorInstalls(next);
+                                return next;
+                              });
+                              setNotice(
+                                health.level === "ok"
+                                  ? `连接正常：${health.detail}`
                                   : health.level === "warn"
-                                    ? "warn"
-                                    : "error",
-                              connectionDetail: health.detail,
-                              lastCheckedAt: Date.now(),
-                            });
-                          }
-                          saveMirrorInstalls(next);
-                          return next;
-                        });
-                        setNotice(
-                          health.level === "ok"
-                            ? `连接正常：${health.detail}`
-                            : health.level === "warn"
-                              ? `待完善：${health.detail}`
-                              : `存在异常：${health.detail}`,
-                        );
-                      } catch (e) {
-                        setError(failureLine(e));
-                      } finally {
-                        setMirrorListBusy(false);
-                        setMirrorProgress(null);
-                      }
-                    })();
-                  }}
+                                    ? `待完善：${health.detail}`
+                                    : `存在异常：${health.detail}`,
+                              );
+                            } catch (e) {
+                              setError(failureLine(e));
+                            } finally {
+                              setMirrorListBusy(false);
+                              setMirrorProgress(null);
+                            }
+                          })();
+                        }}
                   onVerifyItem={(item) => {
-                    if (!repoPath) return;
-                    setMirrorListBusy(true);
-                    setMirrorProgress({
-                      percent: 5,
-                      label: `检查 ${item.githubOwner}/${item.githubRepo}…`,
-                    });
-                    void (async () => {
-                      try {
-                        const health =
+                                      if (!repoPath) return;
+                                      setMirrorListBusy(true);
+                                      setMirrorProgress({
+                                        percent: 5,
+                                        label: `检查 ${item.githubOwner}/${item.githubRepo}…`,
+                                      });
+                                      void (async () => {
+                                        try {
+                                          const health =
                           await api.verifyActionsMirror(repoPath);
-                        setMirrorInstalls((prev) => {
-                          const next = prev.map((x) =>
-                            x.id === item.id
-                              ? {
-                                  ...x,
-                                  giteeFullName:
-                                    health.giteeFullName ||
-                                    x.giteeFullName,
-                                  connection:
-                                    health.level === "ok"
-                                      ? ("ok" as const)
-                                      : health.level === "warn"
-                                        ? ("warn" as const)
-                                        : ("error" as const),
+                                          setMirrorInstalls((prev) => {
+                                            const next = prev.map((x) =>
+                                              x.id === item.id
+                                                ? {
+                                                    ...x,
+                                                    giteeFullName:
+                                                      health.giteeFullName ||
+                                                      x.giteeFullName,
+                                                    connection:
+                                                      health.level === "ok"
+                                                        ? ("ok" as const)
+                                                        : health.level === "warn"
+                                                          ? ("warn" as const)
+                                                          : ("error" as const),
                                   connectionDetail: health.detail,
-                                  lastCheckedAt: Date.now(),
-                                }
-                              : x,
-                          );
-                          saveMirrorInstalls(next);
-                          return next;
-                        });
-                        setNotice(
-                          health.level === "ok"
-                            ? `连接正常：${health.detail}`
-                            : health.level === "warn"
-                              ? `待完善：${health.detail}`
-                              : `存在异常：${health.detail}`,
-                        );
-                      } catch (e) {
-                        setMirrorInstalls((prev) => {
-                          const next = prev.map((x) =>
-                            x.id === item.id
-                              ? {
-                                  ...x,
-                                  connection: "error" as const,
+                                                    lastCheckedAt: Date.now(),
+                                                  }
+                                                : x,
+                                            );
+                                            saveMirrorInstalls(next);
+                                            return next;
+                                          });
+                                          setNotice(
+                                            health.level === "ok"
+                                              ? `连接正常：${health.detail}`
+                                              : health.level === "warn"
+                                                ? `待完善：${health.detail}`
+                                                : `存在异常：${health.detail}`,
+                                          );
+                                        } catch (e) {
+                                          setMirrorInstalls((prev) => {
+                                            const next = prev.map((x) =>
+                                              x.id === item.id
+                                                ? {
+                                                    ...x,
+                                                    connection: "error" as const,
                                   connectionDetail: failureLine(e),
-                                  lastCheckedAt: Date.now(),
-                                }
-                              : x,
-                          );
-                          saveMirrorInstalls(next);
-                          return next;
-                        });
-                        setError(failureLine(e));
-                      } finally {
-                        setMirrorListBusy(false);
-                        setMirrorProgress(null);
-                      }
-                    })();
-                  }}
+                                                    lastCheckedAt: Date.now(),
+                                                  }
+                                                : x,
+                                            );
+                                            saveMirrorInstalls(next);
+                                            return next;
+                                          });
+                                          setError(failureLine(e));
+                                        } finally {
+                                          setMirrorListBusy(false);
+                                          setMirrorProgress(null);
+                                        }
+                                      })();
+                                    }}
                   onRemoveItem={(item) => {
-                    void (async () => {
-                      const ok = await confirmAction(
-                        `删除「${item.githubOwner}/${item.githubRepo}」的双向 Actions 镜像？\n会删除本地 workflow 并尽量推送到 GitHub；列表记录也会移除。`,
-                        {
-                          title: "删除镜像安装",
-                          danger: true,
-                          confirmLabel: "删除",
-                        },
-                      );
-                      if (!ok) return;
-                      const canRemoveFiles =
-                        Boolean(repoPath) &&
+                                      void (async () => {
+                                        const ok = await confirmAction(
+                                          `删除「${item.githubOwner}/${item.githubRepo}」的双向 Actions 镜像？\n会删除本地 workflow 并尽量推送到 GitHub；列表记录也会移除。`,
+                                          {
+                                            title: "删除镜像安装",
+                                            danger: true,
+                                            confirmLabel: "删除",
+                                          },
+                                        );
+                                        if (!ok) return;
+                                        const canRemoveFiles =
+                                          Boolean(repoPath) &&
                         (!item.repoPath || item.repoPath === repoPath);
                       if (canRemoveFiles && !ensureFeature("mirror")) return;
-                      if (
-                        canRemoveFiles &&
-                        !requirePlatformLogin(
-                          "github",
-                          "删除 Actions 镜像",
-                        )
-                      )
-                        return;
-                      setMirrorListBusy(true);
-                      setMirrorProgress({
-                        percent: 5,
-                        label: "正在删除…",
-                      });
-                      try {
-                        if (canRemoveFiles && repoPath) {
+                                        if (
+                                          canRemoveFiles &&
+                                          !requirePlatformLogin(
+                                            "github",
+                                            "删除 Actions 镜像",
+                                          )
+                                        )
+                                          return;
+                                        setMirrorListBusy(true);
+                                        setMirrorProgress({
+                                          percent: 5,
+                                          label: "正在删除…",
+                                        });
+                                        try {
+                                          if (canRemoveFiles && repoPath) {
                           const msg = await api.removeActionsMirror(
-                            repoPath,
-                            true,
-                          );
-                          setNotice(msg);
-                        } else {
-                          setNotice(
-                            "已从列表移除（当前未打开对应仓库，未删磁盘文件）",
-                          );
-                        }
-                        setMirrorInstalls((prev) => {
+                                                repoPath,
+                                                true,
+                                              );
+                                            setNotice(msg);
+                                          } else {
+                                            setNotice(
+                                              "已从列表移除（当前未打开对应仓库，未删磁盘文件）",
+                                            );
+                                          }
+                                          setMirrorInstalls((prev) => {
                           const next = removeMirrorInstall(prev, item.id);
-                          saveMirrorInstalls(next);
-                          return next;
-                        });
-                      } catch (e) {
-                        setError(failureLine(e));
-                      } finally {
-                        setMirrorListBusy(false);
-                        setMirrorProgress(null);
-                      }
-                    })();
-                  }}
+                                            saveMirrorInstalls(next);
+                                            return next;
+                                          });
+                                        } catch (e) {
+                                          setError(failureLine(e));
+                                        } finally {
+                                          setMirrorListBusy(false);
+                                          setMirrorProgress(null);
+                                        }
+                                      })();
+                                    }}
                 />
               )}
 
               {settingsPage === "layout" && (
                 <SettingsLayoutPage
-                  locale={loc}
-                  order={prefs.extraPaneOrder}
-                  enabled={prefs.extraPaneEnabled}
-                  onChange={(patch) => updatePrefs(patch)}
-                />
+                    locale={loc}
+                    order={prefs.extraPaneOrder}
+                    enabled={prefs.extraPaneEnabled}
+                    onChange={(patch) => updatePrefs(patch)}
+                  />
               )}
 
               {settingsPage === "permissions" && (
@@ -3241,17 +3245,17 @@ export default function App() {
               title={i18n(loc, "toolbar.cloneTitle")}
             >
               {i18n(loc, "toolbar.clone")}
-            </button>
+          </button>
 
             <div
               className={`tool-split${pullMenuOpen ? " is-open" : ""}${
                 behind > 0 ? " is-emphasis" : ""
               }`}
             >
-              <button
-                type="button"
+          <button
+            type="button"
                 className="tool-split-main"
-                disabled={busy}
+            disabled={busy}
                 title={
                   pullMode === "rebase"
                     ? i18n(loc, "toolbar.pullRebaseTitle")
@@ -3275,11 +3279,11 @@ export default function App() {
                     : pullMode === "rebase"
                       ? i18n(loc, "toolbar.pullRebase")
                       : i18n(loc, "toolbar.pull")}
-              </button>
-              <button
-                type="button"
+          </button>
+          <button
+            type="button"
                 className="tool-split-caret"
-                disabled={busy}
+            disabled={busy}
                 title={i18n(loc, "toolbar.pullOptions")}
                 aria-expanded={pullMenuOpen}
                 onMouseDown={(event) => event.stopPropagation()}
@@ -3290,18 +3294,18 @@ export default function App() {
                 }}
               >
                 ▾
-              </button>
+          </button>
               {pullMenuOpen && (
                 <div
                   className="push-menu"
                   role="menu"
                   onMouseDown={(event) => event.stopPropagation()}
                 >
-                  <button
-                    type="button"
+          <button
+            type="button"
                     role="menuitem"
                     className={pullMode === "merge" ? "is-active" : undefined}
-                    disabled={busy}
+            disabled={busy}
                     onClick={() => {
                       setPullMode("merge");
                       setPullMenuOpen(false);
@@ -3313,7 +3317,7 @@ export default function App() {
                   >
                     <strong>{i18n(loc, "toolbar.pullMerge")}</strong>
                     <span>{i18n(loc, "toolbar.pullMergeDesc")}</span>
-                  </button>
+          </button>
                   <button
                     type="button"
                     role="menuitem"
@@ -4122,22 +4126,17 @@ export default function App() {
                       aria-hidden
                     />
                     <span className="branch-name-block">
-                      <span className="branch-name">{b.name}</span>
-                    {b.upstream ? (
+                      <span className="branch-name">
+                        <span className="remote-platform-badge inline is-local">
+                          {i18n(loc, "overview.sourceLocal")}
+                        </span>{" "}
+                        {b.name}
+                      </span>
+                      {b.upstream || b.tip ? (
                         <span className="muted small branch-upstream">
-                          →{" "}
-                          {(() => {
-                            const remoteName =
-                              b.upstream.split("/")[0] || "";
-                            const url =
-                              remotes.find((r) => r.name === remoteName)
-                                ?.url ?? "";
-                            const platform = labelRemotePlatform(
-                              remoteName,
-                              url,
-                            );
-                            return `${platform} · ${b.upstream}`;
-                          })()}
+                          {b.upstream
+                            ? `${b.upstream}${b.tip ? ` · ${b.tip}` : ""}`
+                            : b.tip}
                         </span>
                     ) : null}
                     </span>
@@ -4396,39 +4395,15 @@ export default function App() {
             stickyTop="0"
             defaultCollapsed
           >
-            {remotes.length === 0 && remoteBranches.length === 0 ? null : (
-              <div className="remote-branch-groups">
-                {remoteBranchGroups.map((group) => (
-                  <div
-                    key={`remote-group:${group.remoteName}`}
-                    className="remote-group"
+            {remoteBranches.length === 0 ? null : (
+              <ul className="branch-list remote-branch-list">
+                {remoteBranchGroups.flatMap((group) =>
+                  group.items.map((rb) => (
+                    <li
+                      key={`${group.remoteName}:${rb.name}:${rb.tip}`}
                     data-remote={group.remoteName}
                     data-platform={group.platform}
                   >
-                    <div className="remote-group-header">
-                      <span
-                        className={`remote-platform-badge ${platformBadgeClass(group.platform)}`}
-                      >
-                        {group.platform}
-                      </span>
-                      <span className="remote-group-meta">
-                        <strong className="remote-group-name">
-                          {group.remoteName}
-                        </strong>
-                        {group.host ? (
-                          <span className="muted small remote-group-host">
-                            {group.host}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="muted small remote-group-count">
-                        {group.items.length}
-                      </span>
-                    </div>
-                    {group.items.length === 0 ? null : (
-                      <ul className="branch-list remote-branch-list">
-                        {group.items.map((rb) => (
-                          <li key={`${group.remoteName}:${rb.name}:${rb.tip}`}>
                             <span className="remote-branch-name">
                               <span className="branch-name">
                                 <span
@@ -4455,54 +4430,45 @@ export default function App() {
                                 onClick={() =>
                                   void runAction(
                                     () =>
-                                      api.remoteBranchCheckout(
-                                        repoPath,
-                                        rb.name,
-                                      ),
+                                api.remoteBranchCheckout(repoPath, rb.name),
                                     rb.hasLocal
                                       ? "正在切换到本地跟踪分支…"
                                       : "正在创建本地跟踪分支…",
                                   )
                                 }
                               >
-                                {rb.hasLocal
-                                  ? i18n(loc, "sidebar.checkoutLocal")
-                                  : i18n(loc, "sidebar.pullLocal")}
+                          {rb.hasLocal
+                            ? i18n(loc, "sidebar.checkoutLocal")
+                            : i18n(loc, "sidebar.pullLocal")}
                               </button>
                               <button
                                 type="button"
                                 className="danger"
                                 disabled={busy}
-                                title={i18n(loc, "sidebar.deleteRemoteTitle")
-                                  .replace("{platform}", group.platform)
-                                  .replace("{remote}", group.remoteName)}
-                                onClick={() => {
-                                  if (!ensureFeature("push")) return;
+                          title={i18n(loc, "sidebar.deleteRemoteTitle")
+                            .replace("{platform}", group.platform)
+                            .replace("{remote}", group.remoteName)}
+                          onClick={() => {
+                            if (!ensureFeature("push")) return;
                                   withConfirm(
                                     `从 ${group.platform}（远程名 ${group.remoteName}）删除分支「${rb.branch}」？\n完整名：${rb.name}\n本地同名分支不会被删。`,
                                     () => {
                                       void runAction(
                                         () =>
-                                          api.remoteBranchDelete(
-                                            repoPath,
-                                            rb.name,
-                                          ),
+                                    api.remoteBranchDelete(repoPath, rb.name),
                                         `正在从 ${group.platform} 删除远程分支…`,
                                       );
                                     },
-                                  );
-                                }}
+                            );
+                          }}
                               >
-                                {i18n(loc, "sidebar.delete")}
+                          {i18n(loc, "sidebar.delete")}
                               </button>
                             </span>
                           </li>
-                        ))}
+                  )),
+                )}
                       </ul>
-                    )}
-                  </div>
-                ))}
-              </div>
             )}
           </SidebarSection>
           </div>
@@ -4556,7 +4522,7 @@ export default function App() {
                 title={i18n(loc, "commit.amendTitle")}
                 onClick={() =>
                   withConfirm(
-                    message.trim()
+                      message.trim()
                       ? i18n(loc, "commit.amendAskMsg")
                       : i18n(loc, "commit.amendAskKeep"),
                     () => {
@@ -4573,10 +4539,10 @@ export default function App() {
                 title={i18n(loc, "commit.undoTitle")}
                 onClick={() =>
                   withConfirm(i18n(loc, "commit.undoAsk"), () => {
-                    void runAction(
-                      () => api.undoCommit(repoPath),
-                      "正在撤销上次提交…",
-                    );
+                      void runAction(
+                        () => api.undoCommit(repoPath),
+                        "正在撤销上次提交…",
+                      );
                   })
                 }
               >
@@ -4804,29 +4770,56 @@ export default function App() {
             }, "正在比较…");
           }}
           compareResult={compareResult}
-          onPushTag={(name) => {
+          remotes={remotes}
+          onPushTag={(name, remote) => {
             if (!ensureFeature("push")) return;
-            void runAction(() => api.tagPush(repoPath, name), "正在推送标签…");
+            const url = remotes.find((r) => r.name === remote)?.url ?? "";
+            const platform = labelRemotePlatform(remote, url);
+            void runAction(
+              () => api.tagPush(repoPath, name, remote),
+              `正在推送标签到 ${platform}…`,
+            );
           }}
-          onPushAllTags={() => {
+          onPushAllTags={(remote) => {
             if (!ensureFeature("push")) return;
-            withConfirm("把全部本地标签推送到远程？", () => {
-              void runAction(() => api.tagPushAll(repoPath), "正在推送全部标签…");
-            });
-          }}
-          onDeleteTag={(name) => {
-            withConfirm(`删除本地标签「${name}」？`, () => {
-              void runAction(() => api.tagDelete(repoPath, name), "正在删除标签…");
-            });
-          }}
-          onDeleteRemoteTag={(name) => {
-            if (!ensureFeature("push")) return;
+            const url = remotes.find((r) => r.name === remote)?.url ?? "";
+            const platform = labelRemotePlatform(remote, url);
             withConfirm(
-              `删除远程标签「${name}」？\n会从 GitHub/Gitee 上移除该标签，本地标签仍保留。`,
+              i18n(loc, "tags.pushAllConfirm")
+                .replace("{platform}", platform)
+                .replace("{remote}", remote),
               () => {
                 void runAction(
-                  () => api.tagDeleteRemote(repoPath, name),
-                  "正在删除远程标签…",
+                  () => api.tagPushAll(repoPath, remote),
+                  `正在推送全部标签到 ${platform}…`,
+                );
+              },
+            );
+          }}
+          onDeleteTag={(name) => {
+            withConfirm(
+              i18n(loc, "tags.deleteLocalConfirm").replace("{name}", name),
+              () => {
+                void runAction(
+                  () => api.tagDelete(repoPath, name),
+                  "正在删除本地标签…",
+                );
+              },
+            );
+          }}
+          onDeleteRemoteTag={(name, remote) => {
+            if (!ensureFeature("push")) return;
+            const url = remotes.find((r) => r.name === remote)?.url ?? "";
+            const platform = labelRemotePlatform(remote, url);
+            withConfirm(
+              i18n(loc, "tags.deleteRemoteConfirm")
+                .replace("{name}", name)
+                .replace("{platform}", platform)
+                .replace("{remote}", remote),
+              () => {
+                void runAction(
+                  () => api.tagDeleteRemote(repoPath, name, remote),
+                  `正在从 ${platform} 删除远程标签…`,
                 );
               },
             );
@@ -4844,6 +4837,8 @@ export default function App() {
           releasePlatform={releasePlatform}
           onReleasePlatform={setReleasePlatform}
           giteeLoggedIn={Boolean(accounts?.gitee.loggedIn)}
+          githubLogin={accounts?.github.login || ""}
+          giteeLogin={accounts?.gitee.login || ""}
           releaseDefaultTag=""
           githubLoggedIn={Boolean(accounts?.github.loggedIn)}
           updateBusy={updateBusy}
@@ -4865,6 +4860,27 @@ export default function App() {
           }
           releaseAllowed={prefs.permissions.release}
           wikiAllowed={prefs.permissions.wiki}
+          collabAllowed={prefs.permissions.collab}
+          collabInitialTab={collabInitialTab}
+          currentBranch={status?.branch ?? ""}
+          localBranchNames={branches.map((b) => b.name)}
+          remoteBranches={remoteBranches}
+          pushRemoteName={activePushRemote ?? "origin"}
+          giteeRemoteName={
+            remotes.find((r) => r.name === "gitee")?.name ||
+            remotes.find((r) => /gitee\.com/i.test(r.url))?.name ||
+            "gitee"
+          }
+          onOpenCollab={(tab) => {
+            if (!ensureFeature("collab")) return;
+            setCollabInitialTab(tab);
+            if (overviewPlatform === "gitee") setReleasePlatform("gitee");
+            else if (overviewPlatform === "github") setReleasePlatform("github");
+            setPane("collab");
+          }}
+          onCollabRepoChanged={() => {
+            if (repoPath) void refresh(repoPath, { background: true });
+          }}
           onFeatureDenied={(feature) => {
             void ensureFeature(feature);
           }}
@@ -4880,28 +4896,28 @@ export default function App() {
                 { title: "执行终端命令", danger: true, confirmLabel: "执行" },
               );
               if (!ok) return;
-              setTerminal((prev) => `${prev}$ ${line}\n`);
-              busyRef.current = true;
-              setBusy(true);
-              setNotice("正在执行命令…");
-              setError(null);
-              void api
-                .runCommand(repoPath, line)
-                .then(async (output) => {
-                  if (output.trim()) {
-                    setTerminal((prev) => `${prev}${output.trimEnd()}\n`);
-                  }
-                  setNotice("命令已执行");
-                  await refresh(repoPath);
-                })
-                .catch((e) => {
-                  const message = String(e);
-                  setTerminal((prev) => `${prev}${message}\n`);
-                  setNotice(null);
-                  setError(failureLine(e));
-                  busyRef.current = false;
-                  setBusy(false);
-                });
+            setTerminal((prev) => `${prev}$ ${line}\n`);
+            busyRef.current = true;
+            setBusy(true);
+            setNotice("正在执行命令…");
+            setError(null);
+            void api
+              .runCommand(repoPath, line)
+              .then(async (output) => {
+                if (output.trim()) {
+                  setTerminal((prev) => `${prev}${output.trimEnd()}\n`);
+                }
+                setNotice("命令已执行");
+                await refresh(repoPath);
+              })
+              .catch((e) => {
+                const message = String(e);
+                setTerminal((prev) => `${prev}${message}\n`);
+                setNotice(null);
+                setError(failureLine(e));
+                busyRef.current = false;
+                setBusy(false);
+              });
             })();
           }}
           busy={busy}

@@ -18,6 +18,8 @@ pub struct FeaturePermissions {
     #[serde(default = "default_true")]
     pub wiki: bool,
     #[serde(default = "default_true")]
+    pub collab: bool,
+    #[serde(default = "default_true")]
     pub mirror: bool,
     #[serde(default = "default_true")]
     pub destructive: bool,
@@ -37,6 +39,7 @@ impl Default for FeaturePermissions {
             publish_remote: true,
             release: true,
             wiki: true,
+            collab: true,
             mirror: true,
             destructive: true,
             terminal: true,
@@ -80,6 +83,7 @@ pub fn require(app: &AppHandle, key: &str) -> Result<(), String> {
         "publishRemote" | "publish_remote" => p.publish_remote,
         "release" => p.release,
         "wiki" => p.wiki,
+        "collab" => p.collab,
         "mirror" => p.mirror,
         "destructive" => p.destructive,
         "terminal" => p.terminal,
@@ -94,6 +98,7 @@ pub fn require(app: &AppHandle, key: &str) -> Result<(), String> {
         "publishRemote" | "publish_remote" => "创建远程仓库",
         "release" => "Release 发布",
         "wiki" => "Wiki 编辑",
+        "collab" => "协同开发",
         "mirror" => "镜像同步",
         "destructive" => "破坏性操作",
         "terminal" => "内置终端",

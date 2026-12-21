@@ -292,11 +292,23 @@ export const api = {
     }),
   tagDelete: (path: string, name: string) =>
     invoke<string>("tag_delete", { path, name }),
-  tagPush: (path: string, name: string) =>
-    invoke<string>("tag_push", { path, name }),
-  tagPushAll: (path: string) => invoke<string>("tag_push_all", { path }),
-  tagDeleteRemote: (path: string, name: string) =>
-    invoke<string>("tag_delete_remote", { path, name }),
+  tagPush: (path: string, name: string, remote?: string | null) =>
+    invoke<string>("tag_push", {
+      path,
+      name,
+      remote: remote?.trim() ? remote.trim() : null,
+    }),
+  tagPushAll: (path: string, remote?: string | null) =>
+    invoke<string>("tag_push_all", {
+      path,
+      remote: remote?.trim() ? remote.trim() : null,
+    }),
+  tagDeleteRemote: (path: string, name: string, remote?: string | null) =>
+    invoke<string>("tag_delete_remote", {
+      path,
+      name,
+      remote: remote?.trim() ? remote.trim() : null,
+    }),
   runCommand: (path: string, command: string) =>
     invoke<string>("run_command", { path, command }),
 
@@ -338,6 +350,20 @@ export const api = {
     invoke<import("./types").SshStatus>("auth_generate_ssh_key"),
   authSshTest: (provider: AuthProvider) =>
     invoke<import("./types").SshTestResult>("auth_test_ssh", { provider }),
+  authListSystemCredentials: () =>
+    invoke<import("./types").SystemCredentials>("auth_list_creds"),
+  authEraseSystemCredential: (provider: AuthProvider | string, account: string) =>
+    invoke<import("./types").SystemCredentials>("auth_erase_cred", {
+      provider,
+      account,
+    }),
+  authPreferSystemCredential: (provider: AuthProvider | string, account: string) =>
+    invoke<import("./types").SystemCredentials>("auth_prefer_cred", {
+      provider,
+      account,
+    }),
+  authOpenSystemCredentialManager: () =>
+    invoke<string>("auth_open_cred_manager"),
 
   checkAppUpdate: (currentVersion: string, owner?: string, repo?: string) =>
     invoke<UpdateInfo>("check_app_update", {
@@ -571,5 +597,423 @@ export const api = {
       platform,
       owner,
       repo,
+    }),
+
+  collabListCollaborators: (provider: string, owner: string, repo: string) =>
+    invoke<import("./types").Collaborator[]>("collab_list_collaborators", {
+      provider,
+      owner,
+      repo,
+    }),
+  collabAddCollaborator: (
+    provider: string,
+    owner: string,
+    repo: string,
+    username: string,
+    permission: string,
+  ) =>
+    invoke<string>("collab_add_collaborator", {
+      provider,
+      owner,
+      repo,
+      username,
+      permission,
+    }),
+  collabRemoveCollaborator: (
+    provider: string,
+    owner: string,
+    repo: string,
+    username: string,
+  ) =>
+    invoke<string>("collab_remove_collaborator", {
+      provider,
+      owner,
+      repo,
+      username,
+    }),
+  collabListPulls: (
+    provider: string,
+    owner: string,
+    repo: string,
+    state = "open",
+  ) =>
+    invoke<import("./types").PullRequestInfo[]>("collab_list_pulls", {
+      provider,
+      owner,
+      repo,
+      state,
+    }),
+  collabGetPull: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+  ) =>
+    invoke<import("./types").PullRequestInfo>("collab_get_pull", {
+      provider,
+      owner,
+      repo,
+      number,
+    }),
+  collabCreatePull: (opts: {
+    provider: string;
+    owner: string;
+    repo: string;
+    title: string;
+    body?: string;
+    head: string;
+    base: string;
+    draft?: boolean;
+  }) =>
+    invoke<import("./types").PullRequestInfo>("collab_create_pull", {
+      provider: opts.provider,
+      owner: opts.owner,
+      repo: opts.repo,
+      title: opts.title,
+      body: opts.body ?? "",
+      head: opts.head,
+      base: opts.base,
+      draft: opts.draft ?? false,
+    }),
+  collabMergePull: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+    method = "merge",
+  ) =>
+    invoke<string>("collab_merge_pull", {
+      provider,
+      owner,
+      repo,
+      number,
+      method,
+    }),
+  collabReviewPull: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+    action: "approve" | "request_changes" | "comment" | "test" = "approve",
+    body = "",
+    force = false,
+  ) =>
+    invoke<string>("collab_review_pull", {
+      provider,
+      owner,
+      repo,
+      number,
+      action,
+      body,
+      force,
+    }),
+  collabClosePull: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+  ) =>
+    invoke<import("./types").PullRequestInfo>("collab_close_pull", {
+      provider,
+      owner,
+      repo,
+      number,
+    }),
+  collabListIssues: (
+    provider: string,
+    owner: string,
+    repo: string,
+    state = "open",
+  ) =>
+    invoke<import("./types").IssueInfo[]>("collab_list_issues", {
+      provider,
+      owner,
+      repo,
+      state,
+    }),
+  collabCreateIssue: (
+    provider: string,
+    owner: string,
+    repo: string,
+    title: string,
+    body = "",
+    opts?: {
+      labels?: string[];
+      assignees?: string[];
+      milestoneNumber?: number | null;
+      priority?: string;
+    },
+  ) =>
+    invoke<import("./types").IssueInfo>("collab_create_issue", {
+      provider,
+      owner,
+      repo,
+      title,
+      body,
+      labels: opts?.labels ?? [],
+      assignees: opts?.assignees ?? [],
+      milestoneNumber: opts?.milestoneNumber ?? null,
+      priority: opts?.priority ?? "",
+    }),
+  collabSetIssueState: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: string,
+    state: string,
+  ) =>
+    invoke<import("./types").IssueInfo>("collab_set_issue_state", {
+      provider,
+      owner,
+      repo,
+      number,
+      state,
+    }),
+  collabListIssueComments: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: string,
+  ) =>
+    invoke<import("./types").IssueComment[]>("collab_list_issue_comments", {
+      provider,
+      owner,
+      repo,
+      number,
+    }),
+  collabAddIssueComment: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: string,
+    body: string,
+  ) =>
+    invoke<import("./types").IssueComment>("collab_add_issue_comment", {
+      provider,
+      owner,
+      repo,
+      number,
+      body,
+    }),
+  collabGetRepoMeta: (provider: string, owner: string, repo: string) =>
+    invoke<import("./types").CollabRepoMeta>("collab_get_repo_meta", {
+      provider,
+      owner,
+      repo,
+    }),
+  collabCheckoutPull: (opts: {
+    path: string;
+    provider: string;
+    remote: string;
+    number: number;
+    localBranch?: string;
+  }) =>
+    invoke<string>("collab_checkout_pull", {
+      path: opts.path,
+      provider: opts.provider,
+      remote: opts.remote,
+      number: opts.number,
+      localBranch: opts.localBranch ?? "",
+    }),
+  collabCreateUpstreamPull: (opts: {
+    provider: string;
+    owner: string;
+    repo: string;
+    title: string;
+    body?: string;
+    headBranch: string;
+    baseBranch?: string;
+  }) =>
+    invoke<import("./types").PullRequestInfo>("collab_create_upstream_pull", {
+      provider: opts.provider,
+      owner: opts.owner,
+      repo: opts.repo,
+      title: opts.title,
+      body: opts.body ?? "",
+      headBranch: opts.headBranch,
+      baseBranch: opts.baseBranch ?? "",
+    }),
+  collabListPrComments: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+  ) =>
+    invoke<import("./types").IssueComment[]>("collab_list_pr_comments", {
+      provider,
+      owner,
+      repo,
+      number,
+    }),
+  collabAddPrComment: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+    body: string,
+  ) =>
+    invoke<import("./types").IssueComment>("collab_add_pr_comment", {
+      provider,
+      owner,
+      repo,
+      number,
+      body,
+    }),
+  collabBranchPushStatus: (path: string, remote: string, branch: string) =>
+    invoke<import("./types").BranchPushStatus>("collab_branch_push_status", {
+      path,
+      remote,
+      branch,
+    }),
+  collabPushBranch: (path: string, remote: string, branch: string) =>
+    invoke<string>("collab_push_branch", { path, remote, branch }),
+
+  collabAddPrAssignees: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+    kind: "reviewers" | "testers",
+    logins: string[],
+  ) =>
+    invoke<import("./types").PullRequestInfo>("collab_add_pr_assignees", {
+      provider,
+      owner,
+      repo,
+      number,
+      kind,
+      logins,
+    }),
+  collabRemovePrAssignees: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+    kind: "reviewers" | "testers",
+    logins: string[],
+  ) =>
+    invoke<import("./types").PullRequestInfo>("collab_remove_pr_assignees", {
+      provider,
+      owner,
+      repo,
+      number,
+      kind,
+      logins,
+    }),
+  collabListLabels: (provider: string, owner: string, repo: string) =>
+    invoke<import("./types").LabelInfo[]>("collab_list_labels", {
+      provider,
+      owner,
+      repo,
+    }),
+  collabListMilestones: (
+    provider: string,
+    owner: string,
+    repo: string,
+    state = "open",
+  ) =>
+    invoke<import("./types").MilestoneInfo[]>("collab_list_milestones", {
+      provider,
+      owner,
+      repo,
+      state,
+    }),
+  collabSetIssueLabels: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: string,
+    labels: string[],
+  ) =>
+    invoke<import("./types").IssueInfo>("collab_set_issue_labels", {
+      provider,
+      owner,
+      repo,
+      number,
+      labels,
+    }),
+  collabSetIssueMilestone: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: string,
+    milestoneNumber: number | null,
+  ) =>
+    invoke<import("./types").IssueInfo>("collab_set_issue_milestone", {
+      provider,
+      owner,
+      repo,
+      number,
+      milestoneNumber,
+    }),
+  collabSetPrLabels: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+    labels: string[],
+  ) =>
+    invoke<import("./types").PullRequestInfo>("collab_set_pr_labels", {
+      provider,
+      owner,
+      repo,
+      number,
+      labels,
+    }),
+  collabSetPrMilestone: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: number,
+    milestoneNumber: number | null,
+  ) =>
+    invoke<import("./types").PullRequestInfo>("collab_set_pr_milestone", {
+      provider,
+      owner,
+      repo,
+      number,
+      milestoneNumber,
+    }),
+  collabSetIssuePriority: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: string,
+    priority: string,
+  ) =>
+    invoke<import("./types").IssueInfo>("collab_set_issue_priority", {
+      provider,
+      owner,
+      repo,
+      number,
+      priority,
+    }),
+  collabAddIssueAssignees: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: string,
+    logins: string[],
+  ) =>
+    invoke<import("./types").IssueInfo>("collab_add_issue_assignees", {
+      provider,
+      owner,
+      repo,
+      number,
+      logins,
+    }),
+  collabRemoveIssueAssignees: (
+    provider: string,
+    owner: string,
+    repo: string,
+    number: string,
+    logins: string[],
+  ) =>
+    invoke<import("./types").IssueInfo>("collab_remove_issue_assignees", {
+      provider,
+      owner,
+      repo,
+      number,
+      logins,
     }),
 };

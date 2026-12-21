@@ -56,9 +56,19 @@ export interface StashInfo {
   message: string;
 }
 
+export interface TagRemotePresence {
+  remote: string;
+  platform: string;
+  tip: string;
+}
+
 export interface TagInfo {
   name: string;
   tip: string;
+  /** Present in local refs/tags. */
+  local?: boolean;
+  /** Remotes that currently have this tag. */
+  remotes?: TagRemotePresence[];
 }
 
 export interface ReflogInfo {
@@ -198,6 +208,19 @@ export interface SshTestResult {
 export interface AuthAccounts {
   github: ProviderStatus;
   gitee: ProviderStatus;
+}
+
+export interface SystemCredentialEntry {
+  provider: AuthProvider | string;
+  account: string;
+  source: string;
+  preferred: boolean;
+}
+
+export interface SystemCredentials {
+  entries: SystemCredentialEntry[];
+  preferredGithub: string;
+  tip: string;
 }
 
 export interface OauthBegin {
@@ -341,5 +364,111 @@ export interface ActionsMirrorHealth {
   /** "ok" | "warn" | "error" */
   level: string;
   detail: string;
+}
+
+export type CollabPlatform = "github" | "gitee";
+export type CollabTab = "members" | "prs" | "issues" | "board";
+
+export interface Collaborator {
+  login: string;
+  name: string;
+  avatarUrl: string;
+  permission: string;
+  htmlUrl: string;
+}
+
+export interface PullRequestInfo {
+  number: number;
+  title: string;
+  body: string;
+  state: string;
+  draft: boolean;
+  htmlUrl: string;
+  userLogin: string;
+  userAvatar: string;
+  headRef: string;
+  headSha: string;
+  baseRef: string;
+  createdAt: string;
+  updatedAt: string;
+  mergeable: boolean | null;
+  merged: boolean;
+  comments: number;
+  commits: number;
+  additions: number;
+  deletions: number;
+  changedFiles: number;
+  labels?: string[];
+  /** Gitee reviewers (assignees). */
+  reviewers?: string[];
+  /** Gitee testers. */
+  testers?: string[];
+  /** GitHub pending review requests. */
+  requestedReviewers?: string[];
+  milestone?: string;
+}
+
+export interface IssueInfo {
+  /** GitHub decimal id, or Gitee string ident (e.g. I1A2B3). */
+  number: string;
+  title: string;
+  body: string;
+  state: string;
+  htmlUrl: string;
+  userLogin: string;
+  userAvatar: string;
+  labels: string[];
+  assignees: string[];
+  comments: number;
+  createdAt: string;
+  updatedAt: string;
+  isPullRequest: boolean;
+  milestone?: string;
+  priority?: string;
+}
+
+export interface LabelInfo {
+  name: string;
+  color: string;
+  description: string;
+}
+
+export interface MilestoneInfo {
+  number: number;
+  title: string;
+  state: string;
+  description: string;
+  openIssues: number;
+  closedIssues: number;
+  dueOn: string;
+}
+
+export interface IssueComment {
+  id: number;
+  body: string;
+  userLogin: string;
+  userAvatar: string;
+  createdAt: string;
+  htmlUrl: string;
+}
+
+export interface CollabRepoMeta {
+  fullName: string;
+  htmlUrl: string;
+  defaultBranch: string;
+  private: boolean;
+  fork: boolean;
+  parentFullName: string;
+  parentHtmlUrl: string;
+  parentDefaultBranch: string;
+}
+
+export interface BranchPushStatus {
+  branch: string;
+  remote: string;
+  localSha: string;
+  remoteSha: string;
+  existsOnRemote: boolean;
+  needsPush: boolean;
 }
 

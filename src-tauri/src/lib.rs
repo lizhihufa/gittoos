@@ -1,3 +1,4 @@
+mod collab;
 mod git;
 mod paths;
 mod permissions;
@@ -11,9 +12,11 @@ mod wiki;
 use git::{
     abort_operation, actions_mirror_status, add_to_gitignore, amend_commit, apply_cached_patch,
     apply_workdir_patch, auth_accounts, auth_browser_begin, auth_browser_finish, auth_device_poll,
-    auth_device_start, auth_ensure_credentials, auth_login_token, auth_logout,
-    auth_manager_login as do_auth_manager_login, auth_save_config, auth_ssh_generate,
-    auth_ssh_status, auth_ssh_test, auth_switch_account, checkout_branch, checkout_commit,
+    auth_device_start, auth_ensure_credentials, auth_erase_system_credential,
+    auth_list_system_credentials, auth_login_token, auth_logout,
+    auth_manager_login as do_auth_manager_login, auth_open_system_credential_manager,
+    auth_prefer_system_credential, auth_save_config, auth_ssh_generate, auth_ssh_status,
+    auth_ssh_test, auth_switch_account, checkout_branch, checkout_commit,
     checkout_remote_branch, cherry_pick, clean_files, clone_repository, commit, commit_patch,
     compare_refs, continue_operation, create_branch, create_or_get_hosting_repo, create_tag,
     delete_branch, delete_remote_branch, delete_remote_tag, delete_tag, discard_paths, ensure_git,
@@ -31,6 +34,7 @@ use git::{
     CommitInfo, GitBinary,
     GitError, GitInfo, RebaseTodoItem,
     GithubDevicePollResult, GithubDeviceStart, HostingRepo, Identity, LargeFileInfo, OauthBegin,
+    SystemCredentials,
     ProviderStatus, ReflogInfo, RemoteBranchInfo, RemoteInfo, RepoCore, RepoExtras, RepoSnapshot,
     RepoStatus, SshStatus, SshTestResult, StashInfo, TagInfo,
 };
@@ -2010,10 +2014,14 @@ async fn tag_push(
     state: State<'_, AppState>,
     path: String,
     name: String,
+    remote: Option<String>,
 ) -> Result<String, String> {
     permissions::require(&app, "push")?;
     let repo = repo_path(&path)?;
-    with_git_async(&state, move |git| push_tag(git, &repo, &name)).await
+    with_git_async(&state, move |git| {
+        push_tag(git, &repo, &name, remote.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2021,10 +2029,14 @@ async fn tag_push_all(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
+    remote: Option<String>,
 ) -> Result<String, String> {
     permissions::require(&app, "push")?;
     let repo = repo_path(&path)?;
-    with_git_async(&state, move |git| push_all_tags(git, &repo)).await
+    with_git_async(&state, move |git| {
+        push_all_tags(git, &repo, remote.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2033,10 +2045,14 @@ async fn tag_delete_remote(
     state: State<'_, AppState>,
     path: String,
     name: String,
+    remote: Option<String>,
 ) -> Result<String, String> {
     permissions::require(&app, "push")?;
     let repo = repo_path(&path)?;
-    with_git_async(&state, move |git| delete_remote_tag(git, &repo, &name)).await
+    with_git_async(&state, move |git| {
+        delete_remote_tag(git, &repo, &name, remote.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2143,6 +2159,26 @@ async fn auth_generate_ssh_key() -> Result<SshStatus, String> {
 #[tauri::command]
 async fn auth_test_ssh(provider: String) -> Result<SshTestResult, String> {
     spawn_auth(move || auth_ssh_test(&provider)).await
+}
+
+#[tauri::command]
+async fn auth_list_creds() -> Result<SystemCredentials, String> {
+    spawn_auth(auth_list_system_credentials).await
+}
+
+#[tauri::command]
+async fn auth_erase_cred(provider: String, account: String) -> Result<SystemCredentials, String> {
+    spawn_auth(move || auth_erase_system_credential(&provider, &account)).await
+}
+
+#[tauri::command]
+async fn auth_prefer_cred(provider: String, account: String) -> Result<SystemCredentials, String> {
+    spawn_auth(move || auth_prefer_system_credential(&provider, &account)).await
+}
+
+#[tauri::command]
+async fn auth_open_cred_manager() -> Result<String, String> {
+    spawn_auth(auth_open_system_credential_manager).await
 }
 
 #[tauri::command]
@@ -2497,6 +2533,491 @@ async fn get_platform_repo_stats(
     .map_err(|e| e.to_string())?
 }
 
+async fn spawn_collab<T, F>(app: &AppHandle, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    permissions::require(app, "collab")?;
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn collab_list_collaborators(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+) -> Result<Vec<collab::Collaborator>, String> {
+    spawn_collab(&app, move || collab::list_collaborators(&provider, &owner, &repo)).await
+}
+
+#[tauri::command]
+async fn collab_add_collaborator(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    username: String,
+    permission: String,
+) -> Result<String, String> {
+    spawn_collab(&app, move || {
+        collab::add_collaborator(&provider, &owner, &repo, &username, &permission)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_remove_collaborator(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    username: String,
+) -> Result<String, String> {
+    spawn_collab(&app, move || {
+        collab::remove_collaborator(&provider, &owner, &repo, &username)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_list_pulls(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    state: String,
+) -> Result<Vec<collab::PullRequestInfo>, String> {
+    spawn_collab(&app, move || {
+        collab::list_pull_requests(&provider, &owner, &repo, &state)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_get_pull(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+) -> Result<collab::PullRequestInfo, String> {
+    spawn_collab(&app, move || collab::get_pull_request(&provider, &owner, &repo, number))
+        .await
+}
+
+#[tauri::command]
+async fn collab_create_pull(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    title: String,
+    body: String,
+    head: String,
+    base: String,
+    draft: bool,
+) -> Result<collab::PullRequestInfo, String> {
+    spawn_collab(&app, move || {
+        collab::create_pull_request(&provider, &owner, &repo, &title, &body, &head, &base, draft)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_merge_pull(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+    method: String,
+) -> Result<String, String> {
+    spawn_collab(&app, move || {
+        collab::merge_pull_request(&provider, &owner, &repo, number, &method)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_review_pull(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+    action: String,
+    body: String,
+    force: bool,
+) -> Result<String, String> {
+    spawn_collab(&app, move || {
+        collab::review_pull_request(
+            &provider, &owner, &repo, number, &action, &body, force,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_close_pull(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+) -> Result<collab::PullRequestInfo, String> {
+    spawn_collab(&app, move || collab::close_pull_request(&provider, &owner, &repo, number))
+        .await
+}
+
+#[tauri::command]
+async fn collab_list_issues(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    state: String,
+) -> Result<Vec<collab::IssueInfo>, String> {
+    spawn_collab(&app, move || collab::list_issues(&provider, &owner, &repo, &state)).await
+}
+
+#[tauri::command]
+async fn collab_create_issue(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    title: String,
+    body: String,
+    labels: Option<Vec<String>>,
+    assignees: Option<Vec<String>>,
+    milestone_number: Option<u64>,
+    priority: Option<String>,
+) -> Result<collab::IssueInfo, String> {
+    spawn_collab(&app, move || {
+        collab::create_issue(
+            &provider,
+            &owner,
+            &repo,
+            &title,
+            &body,
+            labels.unwrap_or_default(),
+            assignees.unwrap_or_default(),
+            milestone_number,
+            priority.as_deref().unwrap_or(""),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_set_issue_state(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: String,
+    state: String,
+) -> Result<collab::IssueInfo, String> {
+    spawn_collab(&app, move || {
+        collab::set_issue_state(&provider, &owner, &repo, &number, &state)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_list_issue_comments(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: String,
+) -> Result<Vec<collab::IssueComment>, String> {
+    spawn_collab(&app, move || {
+        collab::list_issue_comments(&provider, &owner, &repo, &number)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_add_issue_comment(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: String,
+    body: String,
+) -> Result<collab::IssueComment, String> {
+    spawn_collab(&app, move || {
+        collab::add_issue_comment(&provider, &owner, &repo, &number, &body)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_get_repo_meta(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+) -> Result<collab::RepoMeta, String> {
+    spawn_collab(&app, move || collab::get_repo_meta(&provider, &owner, &repo)).await
+}
+
+#[tauri::command]
+async fn collab_checkout_pull(
+    app: AppHandle,
+    path: String,
+    provider: String,
+    remote: String,
+    number: u64,
+    local_branch: String,
+) -> Result<String, String> {
+    spawn_collab(&app, move || {
+        collab::checkout_pull_request(&path, &provider, &remote, number, &local_branch)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_create_upstream_pull(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    title: String,
+    body: String,
+    head_branch: String,
+    base_branch: String,
+) -> Result<collab::PullRequestInfo, String> {
+    spawn_collab(&app, move || {
+        collab::create_upstream_pull_request(
+            &provider,
+            &owner,
+            &repo,
+            &title,
+            &body,
+            &head_branch,
+            &base_branch,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_list_pr_comments(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+) -> Result<Vec<collab::IssueComment>, String> {
+    spawn_collab(&app, move || {
+        collab::list_pr_comments(&provider, &owner, &repo, number)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_add_pr_comment(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+    body: String,
+) -> Result<collab::IssueComment, String> {
+    spawn_collab(&app, move || {
+        collab::add_pr_comment(&provider, &owner, &repo, number, &body)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_branch_push_status(
+    app: AppHandle,
+    path: String,
+    remote: String,
+    branch: String,
+) -> Result<collab::BranchPushStatus, String> {
+    spawn_collab(&app, move || collab::branch_push_status(&path, &remote, &branch)).await
+}
+
+#[tauri::command]
+async fn collab_add_pr_assignees(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+    kind: String,
+    logins: Vec<String>,
+) -> Result<collab::PullRequestInfo, String> {
+    spawn_collab(&app, move || {
+        collab::add_pr_assignees(&provider, &owner, &repo, number, &kind, logins)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_remove_pr_assignees(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+    kind: String,
+    logins: Vec<String>,
+) -> Result<collab::PullRequestInfo, String> {
+    spawn_collab(&app, move || {
+        collab::remove_pr_assignees(&provider, &owner, &repo, number, &kind, logins)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_list_labels(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+) -> Result<Vec<collab::LabelInfo>, String> {
+    spawn_collab(&app, move || collab::list_labels(&provider, &owner, &repo)).await
+}
+
+#[tauri::command]
+async fn collab_list_milestones(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    state: String,
+) -> Result<Vec<collab::MilestoneInfo>, String> {
+    spawn_collab(&app, move || {
+        collab::list_milestones(&provider, &owner, &repo, &state)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_set_issue_labels(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: String,
+    labels: Vec<String>,
+) -> Result<collab::IssueInfo, String> {
+    spawn_collab(&app, move || {
+        collab::set_issue_labels(&provider, &owner, &repo, &number, labels)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_set_issue_milestone(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: String,
+    milestone_number: Option<u64>,
+) -> Result<collab::IssueInfo, String> {
+    spawn_collab(&app, move || {
+        collab::set_issue_milestone(&provider, &owner, &repo, &number, milestone_number)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_set_pr_labels(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+    labels: Vec<String>,
+) -> Result<collab::PullRequestInfo, String> {
+    spawn_collab(&app, move || {
+        collab::set_pr_labels(&provider, &owner, &repo, number, labels)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_set_pr_milestone(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: u64,
+    milestone_number: Option<u64>,
+) -> Result<collab::PullRequestInfo, String> {
+    spawn_collab(&app, move || {
+        collab::set_pr_milestone(&provider, &owner, &repo, number, milestone_number)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_set_issue_priority(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: String,
+    priority: String,
+) -> Result<collab::IssueInfo, String> {
+    spawn_collab(&app, move || {
+        collab::set_issue_priority(&provider, &owner, &repo, &number, &priority)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_add_issue_assignees(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: String,
+    logins: Vec<String>,
+) -> Result<collab::IssueInfo, String> {
+    spawn_collab(&app, move || {
+        collab::add_issue_assignees(&provider, &owner, &repo, &number, logins)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_remove_issue_assignees(
+    app: AppHandle,
+    provider: String,
+    owner: String,
+    repo: String,
+    number: String,
+    logins: Vec<String>,
+) -> Result<collab::IssueInfo, String> {
+    spawn_collab(&app, move || {
+        collab::remove_issue_assignees(&provider, &owner, &repo, &number, logins)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn collab_push_branch(
+    app: AppHandle,
+    path: String,
+    remote: String,
+    branch: String,
+) -> Result<String, String> {
+    permissions::require(&app, "push")?;
+    spawn_collab(&app, move || collab::push_branch(&path, &remote, &branch)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(windows)]
@@ -2629,6 +3150,10 @@ pub fn run() {
             auth_get_ssh_status,
             auth_generate_ssh_key,
             auth_test_ssh,
+            auth_list_creds,
+            auth_erase_cred,
+            auth_prefer_cred,
+            auth_open_cred_manager,
             check_app_update,
             download_app_update,
             launch_app_installer,
@@ -2653,6 +3178,38 @@ pub fn run() {
             wiki_commit_push,
             wiki_web_url,
             get_platform_repo_stats,
+            collab_list_collaborators,
+            collab_add_collaborator,
+            collab_remove_collaborator,
+            collab_list_pulls,
+            collab_get_pull,
+            collab_create_pull,
+            collab_merge_pull,
+            collab_review_pull,
+            collab_close_pull,
+            collab_list_issues,
+            collab_create_issue,
+            collab_set_issue_state,
+            collab_list_issue_comments,
+            collab_add_issue_comment,
+            collab_get_repo_meta,
+            collab_checkout_pull,
+            collab_create_upstream_pull,
+            collab_list_pr_comments,
+            collab_add_pr_comment,
+            collab_branch_push_status,
+            collab_push_branch,
+            collab_add_pr_assignees,
+            collab_remove_pr_assignees,
+            collab_list_labels,
+            collab_list_milestones,
+            collab_set_issue_labels,
+            collab_set_issue_milestone,
+            collab_set_pr_labels,
+            collab_set_pr_milestone,
+            collab_set_issue_priority,
+            collab_add_issue_assignees,
+            collab_remove_issue_assignees,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

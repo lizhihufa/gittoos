@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../../api";
 import { failureLine } from "../../statusMessage";
@@ -7,6 +7,7 @@ import type {
   GithubDeviceStart,
   ProviderStatus,
   SshStatus,
+  SystemCredentials,
 } from "../../types";
 import { t as i18n } from "../../i18n";
 
@@ -598,6 +599,172 @@ function ProviderAuth(props: {
   );
 }
 
+function SystemCredsPanel({
+  locale,
+  busy,
+  setBusy,
+  setNotice,
+  setError,
+}: {
+  locale: string;
+  busy: boolean;
+  setBusy: (v: boolean) => void;
+  setNotice: (text: string | null, sticky?: boolean) => void;
+  setError: (text: string | null) => void;
+}) {
+  const [creds, setCreds] = useState<SystemCredentials | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function refresh() {
+    setLoading(true);
+    try {
+      setCreds(await api.authListSystemCredentials());
+    } catch (e) {
+      setError(failureLine(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="auth-ssh-block auth-creds-block">
+      <div className="auth-token-head">
+        <span>{i18n(locale, "auth.credsTitle")}</span>
+        <div className="auth-method-row">
+          <button
+            type="button"
+            className="linkish"
+            disabled={busy || loading}
+            onClick={() => void refresh()}
+          >
+            {i18n(locale, "auth.credsRefresh")}
+          </button>
+          <button
+            type="button"
+            className="linkish"
+            disabled={busy}
+            onClick={() => {
+              void (async () => {
+                try {
+                  const msg = await api.authOpenSystemCredentialManager();
+                  setNotice(msg);
+                } catch (e) {
+                  setError(failureLine(e));
+                }
+              })();
+            }}
+          >
+            {i18n(locale, "auth.credsOpen")}
+          </button>
+        </div>
+      </div>
+      <p className="muted small">
+        {creds?.tip || i18n(locale, "auth.credsTip")}
+      </p>
+      {!creds || creds.entries.length === 0 ? (
+        <p className="muted small">{i18n(locale, "auth.credsEmpty")}</p>
+      ) : (
+        <ul className="auth-creds-list">
+          {creds.entries.map((entry) => (
+            <li key={`${entry.provider}:${entry.account}:${entry.source}`}>
+              <div className="auth-creds-meta">
+                <strong>{entry.account}</strong>
+                <span className="muted small">
+                  {entry.provider === "github" ? "GitHub" : "Gitee"} · {entry.source}
+                </span>
+                {entry.preferred && (
+                  <em className="auth-creds-badge">
+                    {i18n(locale, "auth.credsPreferred")}
+                  </em>
+                )}
+              </div>
+              <div className="auth-method-row">
+                {entry.provider === "github" && !entry.preferred && (
+                  <button
+                    type="button"
+                    className="pane-btn pane-btn--soft pane-btn--sm"
+                    disabled={busy}
+                    onClick={() => {
+                      void (async () => {
+                        setBusy(true);
+                        setError(null);
+                        try {
+                          const next = await api.authPreferSystemCredential(
+                            entry.provider,
+                            entry.account,
+                          );
+                          setCreds(next);
+                          setNotice(
+                            i18n(locale, "auth.credsPreferredSet").replace(
+                              "{name}",
+                              entry.account,
+                            ),
+                          );
+                        } catch (e) {
+                          setError(failureLine(e));
+                        } finally {
+                          setBusy(false);
+                        }
+                      })();
+                    }}
+                  >
+                    {i18n(locale, "auth.credsPrefer")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="pane-btn pane-btn--danger pane-btn--sm"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        i18n(locale, "auth.credsConfirmDelete").replace(
+                          "{name}",
+                          entry.account,
+                        ),
+                      )
+                    ) {
+                      return;
+                    }
+                    void (async () => {
+                      setBusy(true);
+                      setError(null);
+                      try {
+                        const next = await api.authEraseSystemCredential(
+                          entry.provider,
+                          entry.account,
+                        );
+                        setCreds(next);
+                        setNotice(
+                          i18n(locale, "auth.credsDeleted").replace(
+                            "{name}",
+                            entry.account,
+                          ),
+                        );
+                      } catch (e) {
+                        setError(failureLine(e));
+                      } finally {
+                        setBusy(false);
+                      }
+                    })();
+                  }}
+                >
+                  {i18n(locale, "auth.credsDelete")}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function SettingsAuthPage(props: Props) {
   const {
     locale: localeProp,
@@ -606,6 +773,10 @@ export function SettingsAuthPage(props: Props) {
     setAuthTab,
     sessionWarnings,
     authSectionRef,
+    busy,
+    setBusy,
+    setNotice,
+    setError,
   } = props;
   const locale = localeProp || "zh-CN";
   return (
@@ -653,6 +824,13 @@ export function SettingsAuthPage(props: Props) {
         </button>
       </div>
       <ProviderAuth provider={authTab} {...props} />
+      <SystemCredsPanel
+        locale={locale}
+        busy={busy}
+        setBusy={setBusy}
+        setNotice={setNotice}
+        setError={setError}
+      />
     </section>
   );
 }

@@ -11,12 +11,13 @@ pub use actions_mirror::{
 };
 pub use auth::{
     auth_accounts, auth_browser_begin, auth_browser_finish, auth_device_poll, auth_device_start,
-    auth_ensure_credentials, auth_login_token, auth_logout, auth_manager_login, auth_save_config,
-    auth_ssh_generate, auth_ssh_status, auth_ssh_test, auth_switch_account,
-    create_or_get_hosting_repo, github_access_token, provider_access_token, provider_login_name,
-    AuthAccounts,
-    GithubDevicePollResult, GithubDeviceStart, HostingRepo, OauthBegin, Provider, ProviderStatus,
-    SshStatus, SshTestResult,
+    auth_ensure_credentials, auth_erase_system_credential, auth_list_system_credentials,
+    auth_login_token, auth_logout, auth_manager_login, auth_open_system_credential_manager,
+    auth_prefer_system_credential, auth_save_config, auth_ssh_generate, auth_ssh_status,
+    auth_ssh_test, auth_switch_account, create_or_get_hosting_repo, github_access_token,
+    provider_access_token, provider_login_name, AuthAccounts, GithubDevicePollResult,
+    GithubDeviceStart, HostingRepo, OauthBegin, Provider, ProviderStatus, SshStatus, SshTestResult,
+    SystemCredentials,
 };
 pub use runner::{
     emit_terminal, ensure_git, git_info, local_proxy, run_git, run_git_timeout, run_git_with_env,
@@ -1400,17 +1401,31 @@ pub fn list_remotes(git: &GitBinary, repo: &Path) -> Result<Vec<RemoteInfo>, Git
     Ok(remotes)
 }
 
+/// Collapse `…/repo.git.git` (and more) to a single trailing `.git`.
+fn normalize_remote_url(url: &str) -> String {
+    let mut u = url.trim().trim_end_matches('/').to_string();
+    let mut git_count = 0usize;
+    while u.to_ascii_lowercase().ends_with(".git") {
+        u.truncate(u.len().saturating_sub(4));
+        git_count += 1;
+    }
+    if git_count > 0 {
+        u.push_str(".git");
+    }
+    u
+}
+
 pub fn set_remote_url(git: &GitBinary, repo: &Path, name: &str, url: &str) -> Result<(), GitError> {
     let name = name.trim();
-    let url = url.trim();
+    let url = normalize_remote_url(url);
     if name.is_empty() || url.is_empty() {
         return Err(GitError::InvalidInput("请填写远程名称和地址".to_string()));
     }
     let existing = list_remotes(git, repo)?;
     if existing.iter().any(|remote| remote.name == name) {
-        run_git(git, repo, &["remote", "set-url", name, url])?;
+        run_git(git, repo, &["remote", "set-url", name, &url])?;
     } else {
-        run_git(git, repo, &["remote", "add", name, url])?;
+        run_git(git, repo, &["remote", "add", name, &url])?;
     }
     Ok(())
 }
@@ -2020,7 +2035,10 @@ fn sanitize_hosting_repo_name(raw: &str) -> String {
 }
 
 fn repo_name_from_url(url: &str) -> Option<String> {
-    let trimmed = url.trim().trim_end_matches('/').trim_end_matches(".git");
+    let mut trimmed = url.trim().trim_end_matches('/').to_string();
+    while trimmed.to_ascii_lowercase().ends_with(".git") {
+        trimmed.truncate(trimmed.len().saturating_sub(4));
+    }
     let name = trimmed.rsplit(['/', ':']).next()?;
     if name.is_empty() {
         None
@@ -2239,6 +2257,58 @@ pub fn stash_drop(git: &GitBinary, repo: &Path, index: u32) -> Result<String, Gi
     Ok(combine_output(&output))
 }
 
+fn infer_remote_platform(name: &str, url: &str) -> String {
+    let n = name.to_ascii_lowercase();
+    let u = url.to_ascii_lowercase();
+    if u.contains("github.com")
+        || n == "github"
+        || n.starts_with("github/")
+        || n.starts_with("github-")
+    {
+        return "GitHub".into();
+    }
+    if u.contains("gitee.com")
+        || n == "gitee"
+        || n.starts_with("gitee/")
+        || n.starts_with("gitee-")
+    {
+        return "Gitee".into();
+    }
+    if u.contains("gitlab") || n.contains("gitlab") {
+        return "GitLab".into();
+    }
+    if u.contains("bitbucket") || n.contains("bitbucket") {
+        return "Bitbucket".into();
+    }
+    "其他远程".into()
+}
+
+/// Parse `git ls-remote --tags` lines into (name, short_tip).
+fn parse_ls_remote_tags(raw: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else { continue };
+        let Some(refname) = parts.next() else { continue };
+        if refname.ends_with("^{}") {
+            continue;
+        }
+        let Some(name) = refname.strip_prefix("refs/tags/") else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let tip: String = hash.chars().take(7).collect();
+        out.push((name.to_string(), tip));
+    }
+    out
+}
+
 pub fn list_tags(git: &GitBinary, repo: &Path) -> Result<Vec<TagInfo>, GitError> {
     // ref-filter format (git tag --list / for-each-ref) does not expand %x1f/%x1e
     // on Windows Git; use %00 like list_branches.
@@ -2251,7 +2321,50 @@ pub fn list_tags(git: &GitBinary, repo: &Path) -> Result<Vec<TagInfo>, GitError>
             "--format=%(refname:short)%00%(objectname:short)",
         ],
     )?;
-    Ok(parse_tags(&output.stdout))
+    let mut by_name: std::collections::BTreeMap<String, TagInfo> = parse_tags(&output.stdout)
+        .into_iter()
+        .map(|t| (t.name.clone(), t))
+        .collect();
+
+    // Best-effort: mark which remotes already have each tag (GitHub / Gitee / …).
+    if let Ok(remotes) = list_remotes(git, repo) {
+        for remote in remotes {
+            let platform = infer_remote_platform(&remote.name, &remote.url);
+            let ls = match run_git_timeout(
+                git,
+                repo,
+                &["ls-remote", "--tags", &remote.name],
+                12,
+            ) {
+                Ok(o) => o,
+                Err(_) => continue,
+            };
+            for (name, tip) in parse_ls_remote_tags(&ls.stdout) {
+                let entry = by_name.entry(name.clone()).or_insert_with(|| TagInfo {
+                    name: name.clone(),
+                    tip: tip.clone(),
+                    local: false,
+                    remotes: Vec::new(),
+                });
+                if entry.tip.is_empty() {
+                    entry.tip = tip.clone();
+                }
+                if !entry
+                    .remotes
+                    .iter()
+                    .any(|r| r.remote == remote.name)
+                {
+                    entry.remotes.push(TagRemotePresence {
+                        remote: remote.name.clone(),
+                        platform: platform.clone(),
+                        tip,
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(by_name.into_values().collect())
 }
 
 pub fn create_tag(
@@ -2334,12 +2447,31 @@ pub fn compare_refs(
     }
 }
 
-pub fn push_tag(git: &GitBinary, repo: &Path, name: &str) -> Result<String, GitError> {
+fn resolve_push_remote(git: &GitBinary, repo: &Path, remote: Option<&str>) -> Result<String, GitError> {
+    let wanted = remote.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(name) = wanted {
+        let remotes = list_remotes(git, repo)?;
+        if !remotes.iter().any(|r| r.name == name) {
+            return Err(GitError::InvalidInput(format!(
+                "找不到远程「{name}」，请先在侧栏添加 GitHub / Gitee 地址"
+            )));
+        }
+        return Ok(name.to_string());
+    }
+    default_remote(git, repo)
+}
+
+pub fn push_tag(
+    git: &GitBinary,
+    repo: &Path,
+    name: &str,
+    remote: Option<&str>,
+) -> Result<String, GitError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(GitError::InvalidInput("标签名不能为空".to_string()));
     }
-    let remote = default_remote(git, repo)?;
+    let remote = resolve_push_remote(git, repo, remote)?;
     let output = run_git_timeout(git, repo, &["push", &remote, "tag", name], 180)?;
     let text = combine_output(&output);
     if text.trim().is_empty() {
@@ -2349,8 +2481,12 @@ pub fn push_tag(git: &GitBinary, repo: &Path, name: &str) -> Result<String, GitE
     }
 }
 
-pub fn push_all_tags(git: &GitBinary, repo: &Path) -> Result<String, GitError> {
-    let remote = default_remote(git, repo)?;
+pub fn push_all_tags(
+    git: &GitBinary,
+    repo: &Path,
+    remote: Option<&str>,
+) -> Result<String, GitError> {
+    let remote = resolve_push_remote(git, repo, remote)?;
     let output = run_git_timeout(git, repo, &["push", &remote, "--tags"], 180)?;
     let text = combine_output(&output);
     if text.trim().is_empty() {
@@ -2360,12 +2496,17 @@ pub fn push_all_tags(git: &GitBinary, repo: &Path) -> Result<String, GitError> {
     }
 }
 
-pub fn delete_remote_tag(git: &GitBinary, repo: &Path, name: &str) -> Result<String, GitError> {
+pub fn delete_remote_tag(
+    git: &GitBinary,
+    repo: &Path,
+    name: &str,
+    remote: Option<&str>,
+) -> Result<String, GitError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(GitError::InvalidInput("标签名不能为空".to_string()));
     }
-    let remote = default_remote(git, repo)?;
+    let remote = resolve_push_remote(git, repo, remote)?;
     let output = run_git_timeout(
         git,
         repo,
@@ -2374,7 +2515,7 @@ pub fn delete_remote_tag(git: &GitBinary, repo: &Path, name: &str) -> Result<Str
     )?;
     let text = combine_output(&output);
     if text.trim().is_empty() {
-        Ok(format!("已删除远程标签 {name}"))
+        Ok(format!("已从 {remote} 删除远程标签 {name}"))
     } else {
         Ok(text)
     }
@@ -2431,6 +2572,8 @@ fn parse_tags(raw: &str) -> Vec<TagInfo> {
             Some(TagInfo {
                 name: parts[0].to_string(),
                 tip: parts[1].to_string(),
+                local: true,
+                remotes: Vec::new(),
             })
         })
         .collect()
@@ -2494,6 +2637,15 @@ mod parse_tests {
         let tags = parse_tags("v1\0deadbee\n");
         assert_eq!(tags[0].name, "v1");
         assert_eq!(tags[0].tip, "deadbee");
+        assert!(tags[0].local);
+        assert!(tags[0].remotes.is_empty());
+        let remote_tags = parse_ls_remote_tags(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\trefs/tags/v2\n\
+             bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\trefs/tags/v2^{}\n",
+        );
+        assert_eq!(remote_tags.len(), 1);
+        assert_eq!(remote_tags[0].0, "v2");
+        assert_eq!(remote_tags[0].1, "aaaaaaa");
         assert!(!is_hex_hash("zz"));
         assert!(is_hex_hash("abc123"));
     }
