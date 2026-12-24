@@ -260,6 +260,23 @@ export interface UpdateInfo {
   assetSize: number;
   owner: string;
   repo: string;
+  /** `web` | `delta` | `installer` (C / B / A) */
+  channel: "web" | "delta" | "installer" | string;
+  minNativeVersion: string;
+  sha256: string;
+  frontendVersion: string;
+  fromVersion: string;
+  baseSha256: string;
+  resultSha256: string;
+  fallbackAssetName: string;
+  fallbackAssetUrl: string;
+}
+
+export interface HotwebStatus {
+  active: boolean;
+  version: string;
+  minNativeVersion: string;
+  root: string;
 }
 
 export interface PublishResult {

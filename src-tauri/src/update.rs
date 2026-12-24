@@ -157,6 +157,19 @@ pub struct UpdateInfo {
     pub asset_size: u64,
     pub owner: String,
     pub repo: String,
+    /// `"web"` | `"delta"` | `"installer"` (C / B / A).
+    pub channel: String,
+    pub min_native_version: String,
+    pub sha256: String,
+    /// Frontend version currently running (hotweb overlay or native).
+    pub frontend_version: String,
+    /// Delta (B): base installer version this patch applies to.
+    pub from_version: String,
+    pub base_sha256: String,
+    pub result_sha256: String,
+    /// Delta failure fallback → full installer (A).
+    pub fallback_asset_name: String,
+    pub fallback_asset_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -241,6 +254,14 @@ fn http_agent(timeout_secs: u64) -> ureq::Agent {
     builder.build()
 }
 
+pub fn normalize_version_pub(raw: &str) -> String {
+    normalize_version(raw)
+}
+
+pub fn version_cmp_pub(a: &str, b: &str) -> Option<std::cmp::Ordering> {
+    version_cmp(a, b)
+}
+
 fn normalize_version(raw: &str) -> String {
     raw.trim().trim_start_matches(['v', 'V']).trim().to_string()
 }
@@ -272,8 +293,42 @@ fn pick_installer_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
         let n = a.name.to_ascii_lowercase();
         n.ends_with("-setup.exe") || (n.ends_with(".exe") && n.contains("setup"))
     }).or_else(|| {
-        assets.iter().find(|a| a.name.to_ascii_lowercase().ends_with(".exe"))
+        assets.iter().find(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n.ends_with(".exe") && !n.contains("webview")
+        })
     })
+}
+
+fn pick_web_zip_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
+    assets.iter().find(|a| {
+        let n = a.name.to_ascii_lowercase();
+        (n.starts_with("qingzhi-web") || n.contains("-web-")) && n.ends_with(".zip")
+    })
+    .or_else(|| {
+        assets.iter().find(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n.ends_with(".zip") && n.contains("web")
+        })
+    })
+}
+
+fn pick_web_manifest_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
+    assets.iter().find(|a| {
+        let n = a.name.to_ascii_lowercase();
+        n == "qingzhi-web.json" || n.ends_with("-web.json") || n == "qingzhi-web-manifest.json"
+    })
+}
+
+fn pick_delta_manifest_assets(assets: &[GhAsset]) -> Vec<&GhAsset> {
+    assets
+        .iter()
+        .filter(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n == "qingzhi-delta.json"
+                || (n.starts_with("qingzhi-delta") && n.ends_with(".json"))
+        })
+        .collect()
 }
 
 fn github_get_json(url: &str, token: Option<&str>) -> Result<String, String> {
@@ -331,22 +386,148 @@ pub fn check_for_update(
     let release: GhRelease =
         serde_json::from_str(&body).map_err(|e| format!("解析 Release 失败：{e}"))?;
 
-    let asset = pick_installer_asset(&release.assets).ok_or_else(|| {
-        "最新 Release 里没有找到安装包（.exe）。请先上传安装包到 GitHub Releases。".to_string()
-    })?;
+    let native = normalize_version(current_version);
+    let frontend = crate::hotweb::effective_frontend_version(&native);
+    let release_ver = normalize_version(&release.tag_name);
 
-    let latest = normalize_version(&release.tag_name);
-    let current = normalize_version(current_version);
-    let newer = match version_cmp(&latest, &current) {
+    // Prefer channel C (web) when manifest+zip exist and shell is new enough.
+    if let (Some(manifest_asset), Some(zip_asset)) = (
+        pick_web_manifest_asset(&release.assets),
+        pick_web_zip_asset(&release.assets),
+    ) {
+        if let Ok(manifest) = fetch_web_manifest(&manifest_asset.browser_download_url) {
+            let web_ver = normalize_version(&manifest.version);
+            let min_native = normalize_version(&if manifest.min_native_version.is_empty() {
+                release_ver.clone()
+            } else {
+                manifest.min_native_version.clone()
+            });
+            let web_newer = match version_cmp(&web_ver, &frontend) {
+                Some(std::cmp::Ordering::Greater) => true,
+                Some(_) => false,
+                None => !web_ver.is_empty() && web_ver != frontend,
+            };
+            let native_ok = min_native.is_empty()
+                || !matches!(
+                    version_cmp(&native, &min_native),
+                    Some(std::cmp::Ordering::Less)
+                );
+            if web_newer && native_ok {
+                let asset_name = if manifest.asset_name.trim().is_empty() {
+                    zip_asset.name.clone()
+                } else {
+                    manifest.asset_name.trim().to_string()
+                };
+                let asset = release
+                    .assets
+                    .iter()
+                    .find(|a| a.name == asset_name)
+                    .unwrap_or(zip_asset);
+                return Ok(UpdateInfo {
+                    update_available: true,
+                    current_version: native,
+                    latest_version: web_ver,
+                    tag_name: release.tag_name,
+                    name: release.name.unwrap_or_default(),
+                    body: release.body.unwrap_or_default(),
+                    html_url: release.html_url,
+                    asset_name: asset.name.clone(),
+                    asset_url: asset.browser_download_url.clone(),
+                    asset_size: asset.size,
+                    owner,
+                    repo,
+                    channel: "web".to_string(),
+                    min_native_version: min_native,
+                    sha256: manifest.sha256.trim().to_string(),
+                    frontend_version: frontend,
+                    from_version: String::new(),
+                    base_sha256: String::new(),
+                    result_sha256: String::new(),
+                    fallback_asset_name: String::new(),
+                    fallback_asset_url: String::new(),
+                });
+            }
+        }
+    }
+
+    let installer = pick_installer_asset(&release.assets);
+    let shell_newer = match version_cmp(&release_ver, &native) {
         Some(std::cmp::Ordering::Greater) => true,
         Some(_) => false,
-        None => latest != current && !latest.is_empty(),
+        None => release_ver != native && !release_ver.is_empty(),
     };
 
+    // Channel B: delta patch against a cached previous installer.
+    if shell_newer {
+        for manifest_asset in pick_delta_manifest_assets(&release.assets) {
+            let Ok(manifest) = fetch_delta_manifest(&manifest_asset.browser_download_url) else {
+                continue;
+            };
+            let from = normalize_version(&manifest.from_version);
+            let to = normalize_version(&if manifest.to_version.is_empty() {
+                release_ver.clone()
+            } else {
+                manifest.to_version.clone()
+            });
+            if from != native || to != release_ver {
+                continue;
+            }
+            if crate::delta_update::find_local_base(&from, &manifest.base_sha256).is_none() {
+                continue;
+            }
+            let patch_name = manifest.patch_asset_name.trim();
+            let Some(patch_asset) = release.assets.iter().find(|a| a.name == patch_name) else {
+                continue;
+            };
+            let (fb_name, fb_url) = if !manifest.full_asset_name.trim().is_empty() {
+                release
+                    .assets
+                    .iter()
+                    .find(|a| a.name == manifest.full_asset_name.trim())
+                    .map(|a| (a.name.clone(), a.browser_download_url.clone()))
+                    .or_else(|| {
+                        installer.map(|a| (a.name.clone(), a.browser_download_url.clone()))
+                    })
+                    .unwrap_or_default()
+            } else {
+                installer
+                    .map(|a| (a.name.clone(), a.browser_download_url.clone()))
+                    .unwrap_or_default()
+            };
+            return Ok(UpdateInfo {
+                update_available: true,
+                current_version: native,
+                latest_version: release_ver,
+                tag_name: release.tag_name,
+                name: release.name.unwrap_or_default(),
+                body: release.body.unwrap_or_default(),
+                html_url: release.html_url,
+                asset_name: patch_asset.name.clone(),
+                asset_url: patch_asset.browser_download_url.clone(),
+                asset_size: patch_asset.size,
+                owner,
+                repo,
+                channel: "delta".to_string(),
+                min_native_version: from.clone(),
+                sha256: manifest.patch_sha256.trim().to_string(),
+                frontend_version: frontend,
+                from_version: from,
+                base_sha256: manifest.base_sha256.trim().to_string(),
+                result_sha256: manifest.result_sha256.trim().to_string(),
+                fallback_asset_name: fb_name,
+                fallback_asset_url: fb_url,
+            });
+        }
+    }
+
+    let asset = installer.ok_or_else(|| {
+        "最新 Release 里没有安装包（.exe）、差分包或前端热更新包".to_string()
+    })?;
+
     Ok(UpdateInfo {
-        update_available: newer,
-        current_version: current,
-        latest_version: latest,
+        update_available: shell_newer,
+        current_version: native,
+        latest_version: release_ver,
         tag_name: release.tag_name,
         name: release.name.unwrap_or_default(),
         body: release.body.unwrap_or_default(),
@@ -356,7 +537,144 @@ pub fn check_for_update(
         asset_size: asset.size,
         owner,
         repo,
+        channel: "installer".to_string(),
+        min_native_version: String::new(),
+        sha256: String::new(),
+        frontend_version: frontend,
+        from_version: String::new(),
+        base_sha256: String::new(),
+        result_sha256: String::new(),
+        fallback_asset_name: String::new(),
+        fallback_asset_url: String::new(),
     })
+}
+
+fn fetch_web_manifest(url: &str) -> Result<crate::hotweb::WebManifest, String> {
+    let agent = http_agent(45);
+    let resp = agent
+        .get(url)
+        .set("User-Agent", "qingzhi")
+        .set("Accept", "application/json")
+        .call()
+        .map_err(|e| format!("下载热更新清单失败：{e}"))?;
+    if !(200..300).contains(&resp.status()) {
+        return Err(format!("下载热更新清单失败：HTTP {}", resp.status()));
+    }
+    let body = resp
+        .into_string()
+        .map_err(|e| format!("读取热更新清单失败：{e}"))?;
+    serde_json::from_str(&body).map_err(|e| format!("解析热更新清单失败：{e}"))
+}
+
+/// Download web zip and activate hotweb overlay (channel C).
+pub fn download_and_apply_web_update(
+    asset_url: &str,
+    asset_name: &str,
+    sha256: &str,
+    version: &str,
+    min_native_version: &str,
+) -> Result<crate::hotweb::HotwebStatus, String> {
+    let path = download_update(asset_url, asset_name)?;
+    let manifest = crate::hotweb::WebManifest {
+        channel: "web".to_string(),
+        version: version.to_string(),
+        min_native_version: min_native_version.to_string(),
+        sha256: sha256.to_string(),
+        asset_name: asset_name.to_string(),
+    };
+    let status = crate::hotweb::install_zip(Path::new(&path), &manifest)?;
+    emit_update_progress(100, "前端热更新已就绪");
+    Ok(status)
+}
+
+fn fetch_delta_manifest(url: &str) -> Result<crate::delta_update::DeltaManifest, String> {
+    let agent = http_agent(45);
+    let resp = agent
+        .get(url)
+        .set("User-Agent", "qingzhi")
+        .set("Accept", "application/json")
+        .call()
+        .map_err(|e| format!("下载差分清单失败：{e}"))?;
+    if !(200..300).contains(&resp.status()) {
+        return Err(format!("下载差分清单失败：HTTP {}", resp.status()));
+    }
+    let body = resp
+        .into_string()
+        .map_err(|e| format!("读取差分清单失败：{e}"))?;
+    serde_json::from_str(&body).map_err(|e| format!("解析差分清单失败：{e}"))
+}
+
+/// Download delta patch, rebuild installer, cache it; on failure download full installer.
+/// Returns path to the installer ready for silent launch.
+pub fn download_and_apply_delta_update(
+    patch_url: &str,
+    patch_name: &str,
+    patch_sha256: &str,
+    from_version: &str,
+    to_version: &str,
+    base_sha256: &str,
+    result_sha256: &str,
+    fallback_url: &str,
+    fallback_name: &str,
+) -> Result<String, String> {
+    let from = normalize_version(from_version);
+    let to = normalize_version(to_version);
+
+    let try_delta = || -> Result<String, String> {
+        let base = crate::delta_update::find_local_base(&from, base_sha256)
+            .ok_or_else(|| "本地没有匹配的安装包基线，无法差分".to_string())?;
+        emit_update_progress(5, "下载差分补丁…");
+        let patch_path = download_update_range(patch_url, patch_name, 5, 65, false)?;
+        if !patch_sha256.trim().is_empty() {
+            let got = crate::hotweb::sha256_file(Path::new(&patch_path))?;
+            if !got.eq_ignore_ascii_case(patch_sha256.trim()) {
+                return Err(format!(
+                    "差分补丁校验失败（期望 {}，实际 {}）",
+                    patch_sha256.trim(),
+                    got
+                ));
+            }
+        }
+        emit_update_progress(70, "正在重建安装包…");
+        let out_name = if fallback_name.trim().is_empty() {
+            format!("qingzhi-{to}-setup.exe")
+        } else {
+            Path::new(fallback_name)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("qingzhi-setup.exe")
+                .to_string()
+        };
+        let out_path = downloads_dir()?.join(out_name);
+        crate::delta_update::apply_patch_to_file(
+            &base,
+            Path::new(&patch_path),
+            &out_path,
+            result_sha256,
+        )?;
+        let _ = crate::delta_update::cache_installer_base(&out_path, &to);
+        emit_update_progress(100, "差分安装包已就绪");
+        Ok(out_path.display().to_string())
+    };
+
+    match try_delta() {
+        Ok(path) => Ok(path),
+        Err(delta_err) => {
+            if fallback_url.trim().is_empty() {
+                return Err(format!("差分失败且无全量回退：{delta_err}"));
+            }
+            emit_update_progress(10, &format!("差分失败，改下全量包…（{delta_err}）"));
+            let name = if fallback_name.trim().is_empty() {
+                format!("qingzhi-{to}-setup.exe")
+            } else {
+                fallback_name.to_string()
+            };
+            let path = download_update(fallback_url, &name)?;
+            let _ = crate::delta_update::cache_installer_base(Path::new(&path), &to);
+            emit_update_progress(100, "全量安装包已就绪（已回退）");
+            Ok(path)
+        }
+    }
 }
 
 fn downloads_dir() -> Result<PathBuf, String> {
@@ -366,6 +684,16 @@ fn downloads_dir() -> Result<PathBuf, String> {
 }
 
 pub fn download_update(asset_url: &str, asset_name: &str) -> Result<String, String> {
+    download_update_range(asset_url, asset_name, 1, 99, true)
+}
+
+fn download_update_range(
+    asset_url: &str,
+    asset_name: &str,
+    pct_from: u32,
+    pct_to: u32,
+    finish_100: bool,
+) -> Result<String, String> {
     let name = Path::new(asset_name)
         .file_name()
         .and_then(|s| s.to_str())
@@ -375,7 +703,7 @@ pub fn download_update(asset_url: &str, asset_name: &str) -> Result<String, Stri
         let _ = std::fs::remove_file(&dest);
     }
 
-    emit_update_progress(1, "开始下载…");
+    emit_update_progress(pct_from, "开始下载…");
     let agent = http_agent(600);
     let resp = agent
         .get(asset_url)
@@ -393,7 +721,14 @@ pub fn download_update(asset_url: &str, asset_name: &str) -> Result<String, Stri
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
 
-    let mut reader = ProgressReader::new(resp.into_reader(), total, 2, 99, "下载中", ProgressChannel::Update);
+    let mut reader = ProgressReader::new(
+        resp.into_reader(),
+        total,
+        pct_from.saturating_add(1).min(pct_to),
+        pct_to,
+        "下载中",
+        ProgressChannel::Update,
+    );
     let mut file = File::create(&dest).map_err(|e| format!("无法写入下载文件：{e}"))?;
     let mut buf = [0u8; 64 * 1024];
 
@@ -408,7 +743,9 @@ pub fn download_update(asset_url: &str, asset_name: &str) -> Result<String, Stri
             .map_err(|e| format!("写入失败：{e}"))?;
     }
     file.flush().ok();
-    emit_update_progress(100, "下载完成");
+    if finish_100 {
+        emit_update_progress(100, "下载完成");
+    }
     Ok(dest.display().to_string())
 }
 
@@ -425,11 +762,25 @@ fn format_bytes(n: u64) -> String {
 }
 
 pub fn launch_installer(path: &str, exit_app: bool) -> Result<(), String> {
+    launch_installer_versioned(path, "", exit_app)
+}
+
+pub fn launch_installer_versioned(
+    path: &str,
+    version: &str,
+    exit_app: bool,
+) -> Result<(), String> {
     let p = PathBuf::from(path);
     if !p.is_file() {
         return Err("安装包不存在".to_string());
     }
+    if !version.trim().is_empty() {
+        let _ = crate::delta_update::cache_installer_base(&p, version);
+    }
+    // Tauri NSIS flags:
+    // /S  silent, /UPDATE in-place update (skip reinstall UI), /R relaunch after install
     let mut cmd = Command::new(&p);
+    cmd.args(["/S", "/UPDATE", "/R"]);
     hide_console(&mut cmd);
     cmd.spawn().map_err(|e| format!("无法启动安装程序：{e}"))?;
     if exit_app {

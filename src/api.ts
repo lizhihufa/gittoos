@@ -21,6 +21,7 @@ import type {
   StashInfo,
   TagInfo,
   UpdateInfo,
+  HotwebStatus,
 } from "./types";
 
 /** HMR / window boot can briefly break Tauri IPC — retry those only. */
@@ -373,8 +374,53 @@ export const api = {
     }),
   downloadAppUpdate: (assetUrl: string, assetName: string) =>
     invoke<string>("download_app_update", { assetUrl, assetName }),
-  launchAppInstaller: (path: string, exitApp = true) =>
-    invoke<void>("launch_app_installer", { path, exitApp }),
+  launchAppInstaller: (path: string, exitApp = true, version?: string) =>
+    invoke<void>("launch_app_installer", {
+      path,
+      exitApp,
+      version: version ?? null,
+    }),
+  applyWebUpdate: (opts: {
+    assetUrl: string;
+    assetName: string;
+    sha256: string;
+    version: string;
+    minNativeVersion: string;
+  }) =>
+    invoke<HotwebStatus>("apply_web_update", {
+      assetUrl: opts.assetUrl,
+      assetName: opts.assetName,
+      sha256: opts.sha256,
+      version: opts.version,
+      minNativeVersion: opts.minNativeVersion,
+    }),
+  getHotwebStatus: (currentVersion: string) =>
+    invoke<HotwebStatus>("get_hotweb_status", {
+      currentVersion,
+    }),
+  clearHotwebUpdate: () => invoke<void>("clear_hotweb_update"),
+  applyDeltaUpdate: (opts: {
+    patchUrl: string;
+    patchName: string;
+    patchSha256: string;
+    fromVersion: string;
+    toVersion: string;
+    baseSha256: string;
+    resultSha256: string;
+    fallbackUrl: string;
+    fallbackName: string;
+  }) =>
+    invoke<string>("apply_delta_update", {
+      patchUrl: opts.patchUrl,
+      patchName: opts.patchName,
+      patchSha256: opts.patchSha256,
+      fromVersion: opts.fromVersion,
+      toVersion: opts.toVersion,
+      baseSha256: opts.baseSha256,
+      resultSha256: opts.resultSha256,
+      fallbackUrl: opts.fallbackUrl,
+      fallbackName: opts.fallbackName,
+    }),
   publishGithubRelease: (opts: {
     filePath: string;
     tag: string;

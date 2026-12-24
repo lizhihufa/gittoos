@@ -5,9 +5,10 @@ title 青枝打包工具
 
 echo ========================================
 echo   青枝打包工具
-echo   - Windows 轻量包 / 完整包（可同时打）
-echo   - 一键打包 Windows + Linux
-echo   - 清理构建缓存 / 版本号同步
+echo   A 全量安装包（轻量 / 完整 / Linux）
+echo   B 差分补丁（旧 setup → 新 setup）
+echo   C 前端热更新（zip + 清单）
+echo   清理构建缓存 / 版本号同步
 echo ========================================
 echo.
 
@@ -32,15 +33,18 @@ if not exist "node_modules\" (
 echo 正在启动网页端打包工具…
 echo.
 echo 浏览器打开后：
-echo   - 可选 Windows 包类型：轻量 / 完整 / 轻量+完整
-echo       轻量：*-setup-light.exe（安装时自动下载并静默装 WebView2）
-echo       完整：*-setup-full.exe（内嵌 WebView2，安装时静默安装）
-echo   - 主按钮：按所选类型打包，并可带上 Linux
-echo       Windows → src-tauri\target\release\bundle\nsis\
-echo       Linux   → src-tauri\target\release\bundle\deb\qingzhi_*.deb
-echo   - 清理缓存会删掉 target 与 dist
+echo   【A 全量】选 Windows 轻量/完整（或 +Linux），点打包
+echo       产物 → src-tauri\target\release\bundle\nsis\
+echo   【C 热更】只改前端时：点「打包前端热更新 C」
+echo       产物 → release\web\（qingzhi-web-*.zip + qingzhi-web.json）
+echo   【B 差分】先有新旧 setup，再选包点「打包差分 B」
+echo       产物 → release\delta\（qingzhi-delta.json + *.qbsdiff）
+echo   【上传】使用青枝本地 GitHub 登录，一键传到 lizhihufa/gittoos Releases
+echo       应用内按 C→B→A 自动选通道
 echo.
+echo 清理缓存会删掉 target 与 dist。
 echo Linux 依赖 WSL（Ubuntu）内已装 Rust / Node / webkit。
+echo 页面顶部有「执行列表」：可连续点打包，任务排队串行，执行中仍可操作。
 echo 关闭本窗口即停止打包服务。
 echo.
 

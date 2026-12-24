@@ -536,31 +536,54 @@ export function PublishRemotesDialog({
   onClose: () => void;
   onPublish: () => void;
 }) {
+  const wantRemote = draft.toGithub || draft.toGitee;
   return (
     <div className="modal-mask" onClick={onClose}>
       <div
-        className="modal sync-modal"
+        className="modal publish-modal"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby="publish-modal-title"
       >
-        <h3>创建远程仓库</h3>
-        <p className="muted">
-          本地已初始化。可同时在 GitHub / Gitee 建空仓库并写入远程地址（需已登录）。
-        </p>
-        <label className="field-block">
-          <span>仓库名</span>
+        <header className="publish-modal-head">
+          <h3 id="publish-modal-title">创建仓库</h3>
+          <p className="muted publish-modal-lead">
+            本地仓库已就绪。需要时再勾选平台创建远程。
+          </p>
+        </header>
+
+        <label className="publish-field">
+          <span className="publish-field-label">仓库名</span>
           <input
+            className="publish-field-input"
             value={draft.name}
             onChange={(e) =>
               onDraftChange((d) => ({ ...d, name: e.target.value }))
             }
             disabled={busy}
             spellCheck={false}
+            autoFocus
           />
         </label>
-        <div className="publish-checks">
-          <label>
+
+        <section className="publish-targets" aria-label="仓库目标">
+          <div className="publish-target is-ready" aria-disabled="true">
+            <span className="publish-target-check" aria-hidden>
+              ✓
+            </span>
+            <div className="publish-target-copy">
+              <strong>本地仓库</strong>
+              <span className="muted">已初始化，可直接使用</span>
+            </div>
+            <span className="publish-target-badge">已就绪</span>
+          </div>
+
+          <label
+            className={`publish-target${draft.toGithub ? " is-on" : ""}${
+              !githubLoggedIn ? " is-disabled" : ""
+            }`}
+          >
             <input
               type="checkbox"
               checked={draft.toGithub}
@@ -569,9 +592,19 @@ export function PublishRemotesDialog({
                 onDraftChange((d) => ({ ...d, toGithub: e.target.checked }))
               }
             />
-            GitHub{githubLoggedIn ? "" : "（未登录）"}
+            <div className="publish-target-copy">
+              <strong>GitHub</strong>
+              <span className="muted">
+                {githubLoggedIn ? "创建空仓库并写入远程" : "请先登录后再勾选"}
+              </span>
+            </div>
           </label>
-          <label>
+
+          <label
+            className={`publish-target${draft.toGitee ? " is-on" : ""}${
+              !giteeLoggedIn ? " is-disabled" : ""
+            }`}
+          >
             <input
               type="checkbox"
               checked={draft.toGitee}
@@ -580,39 +613,48 @@ export function PublishRemotesDialog({
                 onDraftChange((d) => ({ ...d, toGitee: e.target.checked }))
               }
             />
-            Gitee{giteeLoggedIn ? "" : "（未登录）"}
+            <div className="publish-target-copy">
+              <strong>Gitee</strong>
+              <span className="muted">
+                {giteeLoggedIn ? "创建空仓库并写入远程" : "请先登录后再勾选"}
+              </span>
+            </div>
           </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.privateRepo}
-              disabled={busy}
-              onChange={(e) =>
-                onDraftChange((d) => ({
-                  ...d,
-                  privateRepo: e.target.checked,
-                }))
-              }
-            />
-            私有仓库
-          </label>
-        </div>
-        <div className="modal-actions">
-          <button type="button" disabled={busy} onClick={onClose}>
+        </section>
+
+        <label
+          className={`publish-private${wantRemote ? "" : " is-disabled"}`}
+        >
+          <input
+            type="checkbox"
+            checked={draft.privateRepo}
+            disabled={busy || !wantRemote}
+            onChange={(e) =>
+              onDraftChange((d) => ({
+                ...d,
+                privateRepo: e.target.checked,
+              }))
+            }
+          />
+          <span>远程仓库设为私有</span>
+        </label>
+
+        <div className="publish-modal-actions">
+          <button
+            type="button"
+            className="pane-btn pane-btn--ghost"
+            disabled={busy}
+            onClick={onClose}
+          >
             稍后
           </button>
           <button
             type="button"
-            className="primary"
-            disabled={
-              busy ||
-              !draft.name.trim() ||
-              (!(draft.toGithub && githubLoggedIn) &&
-                !(draft.toGitee && giteeLoggedIn))
-            }
+            className="pane-btn pane-btn--primary"
+            disabled={busy || !draft.name.trim()}
             onClick={onPublish}
           >
-            创建
+            {wantRemote ? "创建远程" : "完成"}
           </button>
         </div>
       </div>

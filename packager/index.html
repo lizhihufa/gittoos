@@ -225,12 +225,104 @@
         color: var(--muted);
         line-height: 1.5;
       }
+      .jobs-card {
+        position: sticky;
+        top: 0.75rem;
+        z-index: 20;
+        background: color-mix(in srgb, var(--panel) 92%, #fff);
+        backdrop-filter: blur(8px);
+      }
+      .job-item {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 0.65rem 0.75rem;
+        margin-top: 0.5rem;
+        background: #fff;
+        cursor: pointer;
+      }
+      .job-item.active {
+        border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+        box-shadow: 0 0 0 2px var(--accent-soft);
+      }
+      .job-item .job-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.75rem;
+        align-items: baseline;
+      }
+      .job-item .job-title {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .job-item .job-badge {
+        font-size: 11px;
+        font-weight: 700;
+        border-radius: 999px;
+        padding: 0.15rem 0.5rem;
+        white-space: nowrap;
+      }
+      .job-badge.queued { background: #eef2f0; color: var(--muted); }
+      .job-badge.running { background: var(--accent-soft); color: var(--accent); }
+      .job-badge.done { background: #e5f6ee; color: var(--ok); }
+      .job-badge.error { background: #fdecec; color: var(--danger); }
+      .job-badge.cancelled { background: #f3f3f3; color: #777; }
+      .job-item .job-msg {
+        margin: 0.35rem 0 0;
+        font-size: 12px;
+        color: var(--muted);
+        word-break: break-all;
+      }
+      .job-item .job-bar {
+        margin-top: 0.4rem;
+        height: 8px;
+        border-radius: 999px;
+        background: #e2ebe6;
+        overflow: hidden;
+      }
+      .job-item .job-bar > i {
+        display: block;
+        height: 100%;
+        background: linear-gradient(90deg, #0d6b45, #2f9e6d);
+        width: 0%;
+        transition: width 0.2s ease;
+      }
+      .job-actions {
+        display: flex;
+        gap: 0.4rem;
+        margin-top: 0.35rem;
+      }
+      .job-actions button {
+        padding: 0.25rem 0.55rem;
+        font-size: 12px;
+      }
+      select {
+        font: inherit;
+        color: var(--text);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 0.55rem 0.7rem;
+        background: #fff;
+        width: 100%;
+      }
     </style>
   </head>
   <body>
     <main>
       <h1>青枝打包工具</h1>
-      <p class="sub">改版本后一键打包；Windows 可打轻量包 / 完整包（内嵌 WebView2），也可单独打某一端或清理缓存</p>
+      <p class="sub">
+        A 全量安装包 · B 差分补丁 · C 前端热更新；也可打 Linux、清理缓存、同步版本号
+      </p>
+
+      <section class="card jobs-card">
+        <div class="row" style="justify-content: space-between; margin-bottom: 0.35rem">
+          <div>
+            <div style="font-weight: 600">执行列表</div>
+            <div class="disk-note" id="jobsSummary">待命 · 可连续点打包，任务会排队串行执行</div>
+          </div>
+          <button type="button" id="clearDoneJobs">清除已完成</button>
+        </div>
+        <div id="jobsList"></div>
+      </section>
 
       <section class="card">
         <div class="row" style="justify-content: space-between; margin-bottom: 0.75rem">
@@ -258,7 +350,7 @@
 
       <section class="card">
         <div class="row" style="margin-bottom: 0.75rem">
-          <span style="font-weight: 600">打包版本</span>
+          <span style="font-weight: 600">版本号</span>
           <button type="button" class="chip" id="followRemote" title="填入 GitHub / Gitee 上较新的已发布版本">
             跟随远程
           </button>
@@ -267,7 +359,7 @@
           <button type="button" class="chip" data-kind="major">大版本 +1.0.0</button>
         </div>
         <p class="hint" id="remoteHint" style="margin-top: 0; margin-bottom: 0.65rem">
-          默认保持当前版本（重复打包不会自动 +1）。需要发新版时再点补丁 / 功能 / 大版本。
+          默认保持当前版本（重复打包不会自动 +1）。需要发新版时再点补丁 / 功能 / 大版本。下方 A/B/C 共用此版本。
         </p>
         <div class="row" style="margin-bottom: 0.75rem">
           <label>
@@ -275,6 +367,14 @@
             <input id="nextVersion" placeholder="例如 1.6.3" />
           </label>
         </div>
+      </section>
+
+      <section class="card">
+        <div style="font-weight: 600; margin-bottom: 0.35rem">A · 全量安装包</div>
+        <p class="hint" style="margin-top: 0">
+          给应用内「完整安装」通道用。打出 <code>*-setup-light.exe</code> /
+          <code>*-setup-full.exe</code> 后上传到 GitHub Release。全量成功后应用会缓存安装包，供下次差分。
+        </p>
         <div class="row" style="margin-bottom: 0.55rem">
           <button type="button" class="primary" id="build">一键打包 Windows + Linux</button>
         </div>
@@ -311,6 +411,96 @@
         </div>
         <pre id="log"></pre>
       </section>
+
+      <section class="card">
+        <div style="font-weight: 600; margin-bottom: 0.35rem">C · 前端热更新</div>
+        <p class="hint" style="margin-top: 0">
+          只改界面、不改 Rust/IPC 时用。产出
+          <code>release/web/qingzhi-web-*.zip</code> +
+          <code>qingzhi-web.json</code>，上传到同一 Release；应用优先走此通道。
+        </p>
+        <div class="row" style="margin-bottom: 0.55rem">
+          <label>
+            热更版本
+            <input id="webVersion" placeholder="默认=目标版本" />
+          </label>
+          <label>
+            最低壳版本 minNative
+            <input id="webMinNative" placeholder="默认=热更版本" />
+          </label>
+        </div>
+        <div class="row">
+          <button type="button" class="primary" id="packWeb">打包前端热更新 C</button>
+          <button type="button" id="openWebFolder">打开 release/web</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div style="font-weight: 600; margin-bottom: 0.35rem">B · 差分安装包</div>
+        <p class="hint" style="margin-top: 0">
+          在已有旧版 setup 与新版 setup 之间生成补丁。优先选<strong>轻量包</strong>。产出
+          <code>release/delta/qingzhi-delta.json</code> +
+          <code>*.qbsdiff</code>；Release 里仍需保留全量 setup 作回退。
+        </p>
+        <div class="row" style="margin-bottom: 0.55rem">
+          <label>
+            旧安装包（from）
+            <select id="deltaFrom"></select>
+          </label>
+          <label>
+            新安装包（to）
+            <select id="deltaTo"></select>
+          </label>
+        </div>
+        <div class="row" style="margin-bottom: 0.55rem">
+          <label>
+            from 版本
+            <input id="deltaFromVer" placeholder="例如 0.1.0" />
+          </label>
+          <label>
+            to 版本
+            <input id="deltaToVer" placeholder="默认=目标版本" />
+          </label>
+        </div>
+        <div class="row">
+          <button type="button" class="primary" id="packDelta">打包差分 B</button>
+          <button type="button" id="refreshSetups">刷新安装包列表</button>
+          <button type="button" id="openDeltaFolder">打开 release/delta</button>
+        </div>
+        <p class="hint" id="deltaHint">先打 A 得到 setup，再选旧/新包生成差分。</p>
+      </section>
+
+      <section class="card">
+        <div style="font-weight: 600; margin-bottom: 0.35rem">上传到 GitHub Release</div>
+        <p class="hint" style="margin-top: 0" id="githubAuthHint">
+          使用青枝本地已登录的 GitHub 账号，上传到
+          <a href="https://github.com/lizhihufa/gittoos" target="_blank" rel="noreferrer">lizhihufa/gittoos</a>
+          Releases。
+        </p>
+        <div class="meta" id="githubAuthMeta" style="margin-bottom: 0.65rem"></div>
+        <div class="row" style="margin-bottom: 0.55rem">
+          <label>
+            Release Tag
+            <input id="releaseTag" placeholder="例如 v1.6.9" />
+          </label>
+          <label>
+            标题（可选）
+            <input id="releaseTitle" placeholder="默认=Tag" />
+          </label>
+        </div>
+        <label style="margin-bottom: 0.55rem">
+          说明（可选）
+          <textarea id="releaseNotes" rows="3" placeholder="本次更新说明…" style="width:100%;font:inherit;padding:0.55rem 0.7rem;border:1px solid var(--line);border-radius:10px;resize:vertical"></textarea>
+        </label>
+        <div style="font-size:13px;font-weight:600;margin-bottom:0.35rem">选择要上传的产物</div>
+        <div id="publishList" class="meta" style="margin-bottom:0.65rem"></div>
+        <div class="row">
+          <button type="button" class="primary" id="uploadRelease">上传到 GitHub</button>
+          <button type="button" id="refreshPublish">刷新产物列表</button>
+          <button type="button" id="refreshGithubAuth">重新检测登录</button>
+        </div>
+        <p class="hint" id="uploadHint">勾选 A/B/C 产物后上传；同名资源会覆盖。</p>
+      </section>
     </main>
 
     <script>
@@ -335,6 +525,31 @@
         targetHint: document.getElementById("targetHint"),
         winVariantRow: document.getElementById("winVariantRow"),
         webviewHint: document.getElementById("webviewHint"),
+        webVersion: document.getElementById("webVersion"),
+        webMinNative: document.getElementById("webMinNative"),
+        packWeb: document.getElementById("packWeb"),
+        openWebFolder: document.getElementById("openWebFolder"),
+        deltaFrom: document.getElementById("deltaFrom"),
+        deltaTo: document.getElementById("deltaTo"),
+        deltaFromVer: document.getElementById("deltaFromVer"),
+        deltaToVer: document.getElementById("deltaToVer"),
+        packDelta: document.getElementById("packDelta"),
+        refreshSetups: document.getElementById("refreshSetups"),
+        openDeltaFolder: document.getElementById("openDeltaFolder"),
+        deltaHint: document.getElementById("deltaHint"),
+        githubAuthHint: document.getElementById("githubAuthHint"),
+        githubAuthMeta: document.getElementById("githubAuthMeta"),
+        releaseTag: document.getElementById("releaseTag"),
+        releaseTitle: document.getElementById("releaseTitle"),
+        releaseNotes: document.getElementById("releaseNotes"),
+        publishList: document.getElementById("publishList"),
+        uploadRelease: document.getElementById("uploadRelease"),
+        refreshPublish: document.getElementById("refreshPublish"),
+        refreshGithubAuth: document.getElementById("refreshGithubAuth"),
+        uploadHint: document.getElementById("uploadHint"),
+        jobsList: document.getElementById("jobsList"),
+        jobsSummary: document.getElementById("jobsSummary"),
+        clearDoneJobs: document.getElementById("clearDoneJobs"),
       };
 
       let propose = { patch: "", minor: "", major: "" };
@@ -345,6 +560,14 @@
       let selectedTarget = "both";
       let selectedWinVariant = "both";
       let webview2Ready = false;
+      let setupCandidates = [];
+      let publishables = [];
+      let githubAuth = null;
+      /** @type {any[]} */
+      let jobs = [];
+      let activeJobId = null;
+      let selectedJobId = null;
+      const jobLogs = new Map();
 
       const HINTS = {
         win: "仅 Windows：按下方包类型生成 NSIS 安装包。",
@@ -437,11 +660,169 @@
       }
 
       function kindLabel(kind) {
-        if (kind === "windows-nsis-light") return "Windows 轻量包";
-        if (kind === "windows-nsis-full") return "Windows 完整包";
-        if (kind === "windows-nsis") return "Windows 安装包";
+        if (kind === "windows-nsis-light") return "A · Windows 轻量包";
+        if (kind === "windows-nsis-full") return "A · Windows 完整包";
+        if (kind === "windows-nsis") return "A · Windows 安装包";
         if (kind === "linux-deb") return "Linux deb (qingzhi)";
+        if (kind === "web-zip") return "C · 前端热更 zip";
+        if (kind === "web-manifest") return "C · 热更清单";
+        if (kind === "delta-patch") return "B · 差分补丁";
+        if (kind === "delta-manifest") return "B · 差分清单";
         return kind || "产物";
+      }
+
+      function guessVersionFromName(name) {
+        const m = String(name || "").match(/(\d+\.\d+\.\d+)/);
+        return m?.[1] || "";
+      }
+
+      function fillSetupSelects(items) {
+        setupCandidates = items || [];
+        const opts =
+          setupCandidates.length === 0
+            ? `<option value="">（暂无 setup，请先打 A）</option>`
+            : setupCandidates
+                .map(
+                  (it) =>
+                    `<option value="${it.path.replace(/"/g, "&quot;")}">${it.name} · ${it.sizeLabel}</option>`,
+                )
+                .join("");
+        const prevFrom = els.deltaFrom.value;
+        const prevTo = els.deltaTo.value;
+        els.deltaFrom.innerHTML = opts;
+        els.deltaTo.innerHTML = opts;
+        if (prevFrom && setupCandidates.some((i) => i.path === prevFrom)) {
+          els.deltaFrom.value = prevFrom;
+        }
+        if (prevTo && setupCandidates.some((i) => i.path === prevTo)) {
+          els.deltaTo.value = prevTo;
+        } else if (setupCandidates[0]) {
+          els.deltaTo.value = setupCandidates[0].path;
+        }
+        if (
+          setupCandidates.length > 1 &&
+          els.deltaFrom.value === els.deltaTo.value
+        ) {
+          els.deltaFrom.value = setupCandidates[1].path;
+        }
+        syncDeltaVersionsFromSelects();
+        els.deltaHint.textContent = setupCandidates.length
+          ? `已找到 ${setupCandidates.length} 个安装包（含 nsis / 历史版本）。建议 from/to 都选轻量包。`
+          : "还没有 setup。请先在上方打 A（轻量或完整），再来做差分。";
+      }
+
+      function syncDeltaVersionsFromSelects() {
+        const fromName =
+          els.deltaFrom.selectedOptions[0]?.textContent?.split(" · ")[0] || "";
+        const toName =
+          els.deltaTo.selectedOptions[0]?.textContent?.split(" · ")[0] || "";
+        const fv = guessVersionFromName(fromName);
+        const tv = guessVersionFromName(toName);
+        if (fv && !els.deltaFromVer.value) els.deltaFromVer.value = fv;
+        else if (fv) els.deltaFromVer.value = fv;
+        if (tv) els.deltaToVer.value = tv;
+        else if (!els.deltaToVer.value) {
+          els.deltaToVer.value = els.nextVersion.value.trim();
+        }
+      }
+
+      function renderGithubAuth(auth) {
+        githubAuth = auth || null;
+        if (!els.githubAuthMeta) return;
+        if (!auth) {
+          els.githubAuthMeta.innerHTML =
+            "<div><span>状态</span><strong>未检测</strong></div>";
+          return;
+        }
+        els.githubAuthMeta.innerHTML = `
+          <div><span>状态</span><strong style="color:${auth.ok ? "var(--ok)" : "var(--danger)"}">${auth.ok ? "已就绪" : "未登录"}</strong></div>
+          <div><span>账号</span><strong>${auth.login || "—"}</strong></div>
+          <div><span>来源</span><strong>${auth.source || "—"}</strong></div>
+          <div><span>仓库</span><strong>lizhihufa/gittoos</strong></div>
+        `;
+        if (els.githubAuthHint) {
+          els.githubAuthHint.textContent = auth.message || "";
+        }
+        if (els.uploadRelease) {
+          els.uploadRelease.disabled = !auth.ok;
+        }
+      }
+
+      function renderPublishList(data) {
+        publishables = data?.items || [];
+        const ver = data?.version || els.nextVersion.value.trim();
+        if (!els.releaseTag.value.trim() && ver) {
+          els.releaseTag.value = ver.startsWith("v") ? ver : `v${ver}`;
+        }
+        if (!publishables.length) {
+          els.publishList.innerHTML =
+            '<div><span>暂无产物</span><strong>请先打 A / B / C</strong></div>';
+          return;
+        }
+        els.publishList.innerHTML = publishables
+          .map(
+            (it, i) => `
+          <label style="display:flex;align-items:center;gap:0.5rem;flex-direction:row;min-width:0">
+            <input type="checkbox" data-pub-idx="${i}" checked style="width:auto" />
+            <span><strong>${it.channel}</strong> ${it.name} <span class="muted">(${it.sizeLabel})</span></span>
+          </label>`,
+          )
+          .join("");
+      }
+
+      async function refreshPublishables() {
+        const ver = els.nextVersion.value.trim();
+        const res = await fetch(
+          `/api/publishables?version=${encodeURIComponent(ver)}`,
+        );
+        const data = await res.json();
+        renderPublishList(data);
+      }
+
+      async function refreshGithubAuth() {
+        const res = await fetch("/api/github-auth");
+        const data = await res.json();
+        renderGithubAuth(data);
+      }
+
+      async function startUploadRelease() {
+        if (!githubAuth?.ok) {
+          setMessage("请先在青枝登录 GitHub，再点「重新检测登录」", "err");
+          return;
+        }
+        const selected = [];
+        els.publishList.querySelectorAll("[data-pub-idx]").forEach((cb) => {
+          if (cb.checked) {
+            const idx = Number(cb.getAttribute("data-pub-idx"));
+            if (publishables[idx]) selected.push(publishables[idx].path);
+          }
+        });
+        if (!selected.length) {
+          setMessage("请至少勾选一个产物", "err");
+          return;
+        }
+        const tag = els.releaseTag.value.trim();
+        if (!tag) {
+          setMessage("请填写 Release Tag", "err");
+          return;
+        }
+        const res = await fetch("/api/upload-release", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            version: els.nextVersion.value.trim(),
+            tag,
+            title: els.releaseTitle.value.trim() || tag,
+            notes: els.releaseNotes.value.trim(),
+            files: selected,
+          }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          setMessage(data.error || "启动失败", "err");
+          return;
+        }
+        enqueueFeedback(data.job, `已排队：上传 ${selected.length} 个文件 → ${tag}`);
       }
 
       function showArtifacts(artifacts, installer) {
@@ -500,43 +881,122 @@
         if (els.followRemote) {
           els.followRemote.disabled = !pref;
         }
+        if (!els.webVersion.value) els.webVersion.value = data.current;
+        if (!els.webMinNative.value) els.webMinNative.value = data.current;
+        if (!els.deltaToVer.value) els.deltaToVer.value = data.current;
+        if (!els.releaseTag.value) {
+          els.releaseTag.value = `v${data.current}`;
+        }
+        fillSetupSelects(data.setupCandidates || []);
+        renderGithubAuth(data.github);
+        renderPublishList(data.publishables);
         renderDisk(data.disk);
         refreshHints();
-        setBusy(building);
-        if (building) {
-          setMessage("检测到任务进行中…", "");
-          setProgress(5, "进行中");
+        applyJobsSnapshot(data.jobs);
+        setBusy(false);
+      }
+
+      function statusLabel(st) {
+        if (st === "queued") return "排队";
+        if (st === "running") return "执行中";
+        if (st === "done") return "完成";
+        if (st === "error") return "失败";
+        if (st === "cancelled") return "已取消";
+        return st || "—";
+      }
+
+      function renderJobs() {
+        if (!els.jobsList) return;
+        const running = jobs.filter((j) => j.status === "running").length;
+        const queued = jobs.filter((j) => j.status === "queued").length;
+        els.jobsSummary.textContent = running || queued
+          ? `执行中 ${running} · 排队 ${queued} · 可继续点其他打包（会排队）`
+          : "待命 · 可连续点打包，任务会排队串行执行";
+        if (!jobs.length) {
+          els.jobsList.innerHTML =
+            '<p class="hint" style="margin:0.35rem 0 0">还没有任务。点下方打包 / 上传后会出现在这里。</p>';
+          return;
+        }
+        els.jobsList.innerHTML = jobs
+          .map((j) => {
+            const active = j.id === selectedJobId ? " active" : "";
+            const pct = Math.max(0, Math.min(100, Number(j.progress) || 0));
+            const cancelBtn =
+              j.status === "queued"
+                ? `<button type="button" data-cancel-job="${j.id}">取消</button>`
+                : "";
+            return `<div class="job-item${active}" data-select-job="${j.id}">
+              <div class="job-top">
+                <div class="job-title">${j.title || j.type}</div>
+                <span class="job-badge ${j.status}">${statusLabel(j.status)} ${pct}%</span>
+              </div>
+              <p class="job-msg">${j.message || ""}</p>
+              <div class="job-bar"><i style="width:${pct}%"></i></div>
+              <div class="job-actions">${cancelBtn}<button type="button" data-select-job="${j.id}">看日志</button></div>
+            </div>`;
+          })
+          .join("");
+      }
+
+      function selectJob(id) {
+        selectedJobId = id;
+        const job = jobs.find((j) => j.id === id);
+        if (jobLogs.has(id)) {
+          els.log.textContent = jobLogs.get(id);
+        } else if (job?.logTail) {
+          jobLogs.set(id, job.logTail);
+          els.log.textContent = job.logTail;
+        }
+        els.log.scrollTop = els.log.scrollHeight;
+        if (job?.message) setMessage(job.message, job.status === "error" ? "err" : job.status === "done" ? "ok" : "");
+        if (job?.progress != null) {
+          setProgress(job.progress, statusLabel(job.status));
+        }
+        if (job?.artifacts || job?.installer) {
+          showArtifacts(job.artifacts, job.installer);
+        }
+        renderJobs();
+      }
+
+      function applyJobsSnapshot(data) {
+        if (!data) return;
+        jobs = data.jobs || [];
+        activeJobId = data.activeJobId || null;
+        building = Boolean(data.busy);
+        if (!selectedJobId && activeJobId) selectedJobId = activeJobId;
+        if (selectedJobId && !jobs.some((j) => j.id === selectedJobId)) {
+          selectedJobId = activeJobId || jobs[0]?.id || null;
+        }
+        renderJobs();
+        if (els.uploadRelease) {
+          els.uploadRelease.disabled = !githubAuth?.ok;
         }
       }
 
-      function setBusy(on) {
-        building = on;
-        els.build.disabled = on;
-        els.clean.disabled = on;
-        els.nextVersion.disabled = on;
-        if (els.followRemote) {
-          els.followRemote.disabled = on || !remoteInfo?.preferred;
+      function setBusy(_on) {
+        // 不再锁整页；上传按钮仍取决于登录状态
+        if (els.uploadRelease) {
+          els.uploadRelease.disabled = !githubAuth?.ok;
         }
-        document.querySelectorAll("[data-kind]").forEach((b) => (b.disabled = on));
-        document.querySelectorAll("[data-target]").forEach((b) => (b.disabled = on));
-        document
-          .querySelectorAll("[data-win-variant]")
-          .forEach((b) => (b.disabled = on));
+      }
+
+      function enqueueFeedback(job, fallbackMsg) {
+        if (job?.id) {
+          selectedJobId = job.id;
+          if (!jobLogs.has(job.id)) jobLogs.set(job.id, "");
+          setMessage(fallbackMsg || `已加入队列：${job.title || job.type}`, "");
+          setProgress(0, "排队");
+        }
       }
 
       async function startBuild() {
         const version = els.nextVersion.value.trim();
-        els.log.textContent = "";
-        els.installer.classList.remove("show");
-        setBusy(true);
-        setProgress(2, "启动中");
         const label =
           selectedTarget === "linux"
             ? "仅 Linux"
             : `${BUILD_LABEL[selectedTarget] || selectedTarget} · ${
                 WIN_VARIANT_LABEL[selectedWinVariant] || selectedWinVariant
               }`;
-        setMessage(`正在按 v${version} 启动 ${label} 打包…`);
         const res = await fetch("/api/build", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -548,9 +1008,10 @@
         });
         const data = await res.json();
         if (!data.ok) {
-          setBusy(false);
           setMessage(data.error || "启动失败", "err");
+          return;
         }
+        enqueueFeedback(data.job, `已排队：A ${label}（v${version}）`);
       }
 
       async function startClean() {
@@ -561,22 +1022,119 @@
         ) {
           return;
         }
-        els.log.textContent = "";
-        els.installer.classList.remove("show");
-        setBusy(true);
-        setProgress(5, "清理中");
-        setMessage("正在清理构建缓存…");
         const res = await fetch("/api/clean", { method: "POST" });
         const data = await res.json();
         if (!data.ok) {
-          setBusy(false);
           setMessage(data.error || "清理失败", "err");
+          return;
         }
+        enqueueFeedback(data.job, "已排队：清理构建缓存");
+      }
+
+      async function startPackWeb() {
+        const version =
+          els.webVersion.value.trim() || els.nextVersion.value.trim();
+        const minNative = els.webMinNative.value.trim() || version;
+        const res = await fetch("/api/pack-web", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ version, minNativeVersion: minNative }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          setMessage(data.error || "启动失败", "err");
+          return;
+        }
+        enqueueFeedback(data.job, `已排队：C 前端热更新 v${version}`);
+      }
+
+      async function startPackDelta() {
+        const fromPath = els.deltaFrom.value;
+        const toPath = els.deltaTo.value;
+        const fromVersion = els.deltaFromVer.value.trim();
+        const toVersion =
+          els.deltaToVer.value.trim() || els.nextVersion.value.trim();
+        if (!fromPath || !toPath) {
+          setMessage("请先选择旧/新安装包（需先打 A）", "err");
+          return;
+        }
+        if (!fromVersion || !toVersion) {
+          setMessage("请填写 from / to 版本号", "err");
+          return;
+        }
+        if (fromPath === toPath) {
+          setMessage("旧包与新包不能是同一个文件", "err");
+          return;
+        }
+        const fullAssetName =
+          els.deltaTo.selectedOptions[0]?.textContent?.split(" · ")[0] || "";
+        const res = await fetch("/api/pack-delta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fromPath,
+            toPath,
+            fromVersion,
+            toVersion,
+            fullAssetName,
+          }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          setMessage(data.error || "启动失败", "err");
+          return;
+        }
+        enqueueFeedback(
+          data.job,
+          `已排队：B 差分 ${fromVersion} → ${toVersion}`,
+        );
+      }
+
+      async function refreshSetupList() {
+        const res = await fetch("/api/setup-candidates");
+        const data = await res.json();
+        fillSetupSelects(data.items || []);
       }
 
       els.refresh.onclick = () => void loadVersion();
       els.build.onclick = () => void startBuild();
       els.clean.onclick = () => void startClean();
+      els.packWeb.onclick = () => void startPackWeb();
+      els.packDelta.onclick = () => void startPackDelta();
+      els.refreshSetups.onclick = () => void refreshSetupList();
+      els.deltaFrom.onchange = () => syncDeltaVersionsFromSelects();
+      els.deltaTo.onchange = () => syncDeltaVersionsFromSelects();
+      els.openWebFolder.onclick = async () => {
+        await fetch("/api/open-folder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "web" }),
+        });
+      };
+      els.openDeltaFolder.onclick = async () => {
+        await fetch("/api/open-folder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "delta" }),
+        });
+      };
+      if (els.uploadRelease) {
+        els.uploadRelease.onclick = () => void startUploadRelease();
+      }
+      if (els.refreshPublish) {
+        els.refreshPublish.onclick = () => void refreshPublishables();
+      }
+      if (els.refreshGithubAuth) {
+        els.refreshGithubAuth.onclick = () => void refreshGithubAuth();
+      }
+      if (els.nextVersion) {
+        els.nextVersion.addEventListener("change", () => {
+          const v = els.nextVersion.value.trim();
+          if (v && els.releaseTag) {
+            els.releaseTag.value = v.startsWith("v") ? v : `v${v}`;
+          }
+        });
+      }
       if (els.followRemote) {
         els.followRemote.onclick = () => {
           const pref = remoteInfo?.preferred;
@@ -613,36 +1171,102 @@
       const es = new EventSource("/api/events");
       es.addEventListener("log", (ev) => {
         const data = JSON.parse(ev.data);
-        els.log.textContent += data.text || "";
-        els.log.scrollTop = els.log.scrollHeight;
+        const text = data.text || "";
+        const jid = data.jobId || selectedJobId || activeJobId;
+        if (jid) {
+          jobLogs.set(jid, (jobLogs.get(jid) || "") + text);
+        }
+        if (!jid || jid === selectedJobId || (!selectedJobId && jid === activeJobId)) {
+          if (!selectedJobId && jid) selectedJobId = jid;
+          els.log.textContent += text;
+          els.log.scrollTop = els.log.scrollHeight;
+        }
       });
-      es.addEventListener("status", (ev) => {
-        const data = JSON.parse(ev.data);
-        const kind = data.kind === "clean" ? "清理" : "打包";
-        setProgress(
-          data.progress,
-          data.running ? `${kind}中` : data.ok ? "完成" : "结束",
-        );
-        if (data.disk) renderDisk(data.disk);
-        if (data.running) {
-          setBusy(true);
-          setMessage(data.message || `${kind}中…`);
-        } else {
-          setBusy(false);
-          void loadVersion();
-          if (data.ok) {
-            setMessage(data.message || `${kind}完成`, "ok");
-            if (data.artifacts || data.installer) {
-              showArtifacts(data.artifacts, data.installer);
-            }
-          } else {
-            setMessage(data.message || `${kind}失败`, "err");
+      es.addEventListener("jobs", (ev) => {
+        applyJobsSnapshot(JSON.parse(ev.data));
+      });
+      es.addEventListener("job", (ev) => {
+        const job = JSON.parse(ev.data);
+        const idx = jobs.findIndex((j) => j.id === job.id);
+        if (idx >= 0) jobs[idx] = { ...jobs[idx], ...job };
+        else jobs.unshift(job);
+        if (job.status === "running") {
+          activeJobId = job.id;
+          if (!selectedJobId) selectedJobId = job.id;
+        }
+        renderJobs();
+        if (job.id === selectedJobId) {
+          setProgress(job.progress, statusLabel(job.status));
+          setMessage(
+            job.message || "",
+            job.status === "error" ? "err" : job.status === "done" ? "ok" : "",
+          );
+          if (job.artifacts || job.installer) {
+            showArtifacts(job.artifacts, job.installer);
           }
         }
       });
+      es.addEventListener("status", (ev) => {
+        const data = JSON.parse(ev.data);
+        if (data.disk) renderDisk(data.disk);
+        if (data.jobId && data.jobId === selectedJobId) {
+          setProgress(
+            data.progress,
+            data.running ? "执行中" : data.ok ? "完成" : "结束",
+          );
+          if (data.message) {
+            setMessage(
+              data.message,
+              data.running ? "" : data.ok ? "ok" : "err",
+            );
+          }
+          if (!data.running && (data.artifacts || data.installer)) {
+            showArtifacts(data.artifacts, data.installer);
+          }
+        }
+        if (!data.running) {
+          void refreshPublishables();
+          void refreshSetupList();
+          void loadVersion();
+        }
+      });
+
+      if (els.jobsList) {
+        els.jobsList.addEventListener("click", (ev) => {
+          const t = ev.target;
+          if (!(t instanceof HTMLElement)) return;
+          const cancelId = t.getAttribute("data-cancel-job");
+          if (cancelId) {
+            ev.stopPropagation();
+            void fetch("/api/jobs/cancel", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: cancelId }),
+            }).then(async (r) => {
+              const d = await r.json();
+              if (!d.ok) setMessage(d.error || "取消失败", "err");
+            });
+            return;
+          }
+          const sid = t.getAttribute("data-select-job") || t.closest("[data-select-job]")?.getAttribute("data-select-job");
+          if (sid) selectJob(sid);
+        });
+      }
+      if (els.clearDoneJobs) {
+        els.clearDoneJobs.onclick = () => {
+          jobs = jobs.filter(
+            (j) => j.status === "queued" || j.status === "running",
+          );
+          if (selectedJobId && !jobs.some((j) => j.id === selectedJobId)) {
+            selectedJobId = jobs[0]?.id || null;
+          }
+          renderJobs();
+        };
+      }
 
       setWinVariant("both");
       setTarget("both");
+      renderJobs();
       void loadVersion();
     </script>
   </body>

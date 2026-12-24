@@ -11,7 +11,7 @@ import {
   DEFAULT_PREFS,
   type AppPrefs,
 } from "../settingsStore";
-import type { UpdateInfo } from "../types";
+import type { HotwebStatus, UpdateInfo } from "../types";
 
 type Props = {
   prefs: AppPrefs;
@@ -522,6 +522,26 @@ export function SettingsAboutPage({
   | "setNotice"
 >) {
   const hasUpdate = Boolean(updateInfo?.updateAvailable);
+  const channel = updateInfo?.channel || "installer";
+  const isWebUpdate = channel === "web";
+  const isDeltaUpdate = channel === "delta";
+  const [hotweb, setHotweb] = useState<HotwebStatus | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getHotwebStatus(appVersion === "…" ? "0.0.0" : appVersion)
+      .then((s) => {
+        if (!cancelled) setHotweb(s);
+      })
+      .catch(() => {
+        if (!cancelled) setHotweb(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [appVersion, updateInfo?.frontendVersion, updateBusy]);
+
   return (
     <section className="settings-section">
       <div className="settings-pane-intro">
@@ -534,6 +554,12 @@ export function SettingsAboutPage({
           <span>{i18n(locale, "about.version")}</span>
           <strong>v{appVersion}</strong>
         </p>
+        {hotweb?.active && hotweb.version ? (
+          <p className="about-line">
+            <span>{i18n(locale, "about.hotwebActive")}</span>
+            <strong>v{hotweb.version}</strong>
+          </p>
+        ) : null}
         <p className="about-line">
           <span>{i18n(locale, "about.author")}</span>
           <strong>{i18n(locale, "about.authorName")}</strong>
@@ -562,6 +588,15 @@ export function SettingsAboutPage({
             {i18n(locale, "about.newVersion")}{" "}
             <strong>v{updateInfo!.latestVersion}</strong>
             {updateInfo!.name ? ` · ${updateInfo!.name}` : ""}
+            <span className="muted small">
+              {" "}
+              ·{" "}
+              {isWebUpdate
+                ? i18n(locale, "about.webChannel")
+                : isDeltaUpdate
+                  ? i18n(locale, "about.deltaChannel")
+                  : i18n(locale, "about.installerChannel")}
+            </span>
           </p>
         ) : updateInfo ? (
           <p className="muted small">{i18n(locale, "about.upToDate")}</p>
@@ -595,7 +630,47 @@ export function SettingsAboutPage({
               disabled={updateBusy || busy}
               onClick={() => void downloadAndInstallUpdate()}
             >
-              {i18n(locale, "about.downloadInstall")}
+              {i18n(
+                locale,
+                isWebUpdate
+                  ? "about.applyWebUpdate"
+                  : isDeltaUpdate
+                    ? "about.applyDeltaUpdate"
+                    : "about.downloadInstall",
+              )}
+            </button>
+          )}
+          {hotweb?.active && (
+            <button
+              type="button"
+              disabled={updateBusy || busy}
+              onClick={() => {
+                void (async () => {
+                  const ok = await confirmAction(
+                    locale.startsWith("zh")
+                      ? "将清除前端热更新覆盖，恢复安装包内置界面，并刷新窗口。"
+                      : "Clear the frontend overlay and restore the bundled UI, then reload.",
+                    {
+                      title: i18n(locale, "about.clearHotweb"),
+                      confirmLabel: i18n(locale, "about.clearHotweb"),
+                    },
+                  );
+                  if (!ok) return;
+                  try {
+                    await api.clearHotwebUpdate();
+                    setNotice(
+                      locale.startsWith("zh")
+                        ? "已恢复内置前端，正在刷新…"
+                        : "Bundled frontend restored, reloading…",
+                    );
+                    window.setTimeout(() => window.location.reload(), 400);
+                  } catch (e) {
+                    setNotice(String(e));
+                  }
+                })();
+              }}
+            >
+              {i18n(locale, "about.clearHotweb")}
             </button>
           )}
           {updateInfo?.htmlUrl && (

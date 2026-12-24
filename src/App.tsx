@@ -334,8 +334,8 @@ export default function App() {
   } | null>(null);
   const [publishDraft, setPublishDraft] = useState({
     name: "",
-    toGithub: true,
-    toGitee: true,
+    toGithub: false,
+    toGitee: false,
     privateRepo: false,
   });
   const pendingPublishRef = useRef<string | null>(null);
@@ -524,9 +524,19 @@ export default function App() {
 
   async function downloadAndInstallUpdate() {
     if (!updateInfo?.updateAvailable) return;
+    const channel = updateInfo.channel || "installer";
+    const isWeb = channel === "web";
+    const isDelta = channel === "delta";
     const ok = await confirmAction(
-      `将下载 v${updateInfo.latestVersion} 安装包并启动安装程序。\n安装时请先关闭青枝。是否继续？`,
-      { title: "安装更新", confirmLabel: "下载并安装" },
+      isWeb
+        ? `将下载前端热更新 v${updateInfo.latestVersion}（无需重装），应用后立即生效。是否继续？`
+        : isDelta
+          ? `将下载差分包重建 v${updateInfo.latestVersion} 安装包（失败自动改下全量），然后静默安装。是否继续？`
+          : `将下载 v${updateInfo.latestVersion} 并静默安装，完成后自动重新打开青枝。是否继续？`,
+      {
+        title: isWeb ? "前端热更新" : isDelta ? "差分更新" : "安装更新",
+        confirmLabel: isWeb ? "下载并应用" : isDelta ? "差分安装" : "下载并安装",
+      },
     );
     if (!ok) return;
     setUpdateBusy(true);
@@ -534,12 +544,40 @@ export default function App() {
     setError(null);
     setNotice(`正在下载 v${updateInfo.latestVersion}…`);
     try {
-      const path = await api.downloadAppUpdate(
-        updateInfo.assetUrl,
-        updateInfo.assetName,
-      );
-      setNotice("下载完成，正在打开安装程序…");
-      await api.launchAppInstaller(path, true);
+      if (isWeb) {
+        await api.applyWebUpdate({
+          assetUrl: updateInfo.assetUrl,
+          assetName: updateInfo.assetName,
+          sha256: updateInfo.sha256 || "",
+          version: updateInfo.latestVersion,
+          minNativeVersion: updateInfo.minNativeVersion || updateInfo.currentVersion,
+        });
+        setNotice(`前端已更新至 v${updateInfo.latestVersion}，正在刷新…`);
+        setUpdateInfo({ ...updateInfo, updateAvailable: false });
+        window.setTimeout(() => window.location.reload(), 400);
+        return;
+      }
+      let path: string;
+      if (isDelta) {
+        path = await api.applyDeltaUpdate({
+          patchUrl: updateInfo.assetUrl,
+          patchName: updateInfo.assetName,
+          patchSha256: updateInfo.sha256 || "",
+          fromVersion: updateInfo.fromVersion || updateInfo.currentVersion,
+          toVersion: updateInfo.latestVersion,
+          baseSha256: updateInfo.baseSha256 || "",
+          resultSha256: updateInfo.resultSha256 || "",
+          fallbackUrl: updateInfo.fallbackAssetUrl || "",
+          fallbackName: updateInfo.fallbackAssetName || "",
+        });
+      } else {
+        path = await api.downloadAppUpdate(
+          updateInfo.assetUrl,
+          updateInfo.assetName,
+        );
+      }
+      setNotice("下载完成，正在静默安装…");
+      await api.launchAppInstaller(path, true, updateInfo.latestVersion);
     } catch (e) {
       setNotice(null);
       setError(failureLine(e));
@@ -547,6 +585,19 @@ export default function App() {
       setUpdateBusy(false);
       setUpdateProgress(null);
     }
+  }
+
+  function updateChannelLabel(channel?: string) {
+    if (channel === "web") return "前端热更新";
+    if (channel === "delta") return "差分更新";
+    return "完整安装";
+  }
+
+  function updateActionLabel(channel?: string, busy = false) {
+    if (busy) return "下载中…";
+    if (channel === "web") return "应用热更新";
+    if (channel === "delta") return "差分安装";
+    return "下载并安装";
   }
 
   useEffect(() => {
@@ -1041,19 +1092,13 @@ export default function App() {
         if (pendingPublishRef.current) {
           const name = pendingPublishRef.current;
           pendingPublishRef.current = null;
-          const ghOk = Boolean(accounts?.github.loggedIn);
-          const geOk = Boolean(accounts?.gitee.loggedIn);
-          if (!ghOk && !geOk) {
-            promptPlatformLogin("github", "创建远程仓库");
-          } else {
             setPublishDraft({
               name,
-              toGithub: ghOk,
-              toGitee: geOk,
+            toGithub: false,
+            toGitee: false,
               privateRepo: false,
             });
             setPublishDialog({ path, name });
-          }
         }
       } catch (e) {
         pendingPublishRef.current = null;
@@ -2505,6 +2550,9 @@ export default function App() {
                   : (
                     <>
                       发现新版本 <strong>v{updateInfo!.latestVersion}</strong>
+                      {updateInfo!.channel === "installer" || !updateInfo!.channel
+                        ? ""
+                        : `（${updateChannelLabel(updateInfo!.channel)}）`}
                     </>
                   )}
               </div>
@@ -2515,7 +2563,7 @@ export default function App() {
                   disabled={updateBusy || busy}
                   onClick={() => void downloadAndInstallUpdate()}
                 >
-                  {updateBusy ? "下载中…" : "下载并安装"}
+                  {updateActionLabel(updateInfo?.channel, updateBusy)}
                 </button>
                 <button type="button" onClick={() => openSettings("about")}>
                   关于
@@ -3638,7 +3686,11 @@ export default function App() {
               : (
                 <>
                   发现新版本 <strong>v{updateInfo!.latestVersion}</strong>
-                  （当前 v{updateInfo!.currentVersion}）
+                  （当前 v{updateInfo!.currentVersion}
+                  {updateInfo!.channel === "installer" || !updateInfo!.channel
+                    ? ""
+                    : ` · ${updateChannelLabel(updateInfo!.channel)}`}
+                  ）
                 </>
               )}
           </div>
@@ -3649,7 +3701,7 @@ export default function App() {
               disabled={updateBusy || busy}
               onClick={() => void downloadAndInstallUpdate()}
             >
-              {updateBusy ? "下载中…" : "下载并安装"}
+              {updateActionLabel(updateInfo?.channel, updateBusy)}
             </button>
             <button type="button" onClick={() => openSettings("about")} disabled={busy}>
               详情
@@ -3694,19 +3746,13 @@ export default function App() {
             className="linkish"
             onClick={() => {
               if (!ensureFeature("publishRemote")) return;
-              const ghOk = Boolean(accounts?.github.loggedIn);
-              const geOk = Boolean(accounts?.gitee.loggedIn);
-              if (!ghOk && !geOk) {
-                promptPlatformLogin("github", "创建远程仓库");
-                return;
-              }
               const name =
                 repoPath?.split(/[/\\]/).filter(Boolean).pop()?.trim() ||
                 "repo";
               setPublishDraft({
                 name,
-                toGithub: ghOk,
-                toGitee: geOk,
+                toGithub: false,
+                toGitee: false,
                 privateRepo: false,
               });
               setPublishDialog({ path: repoPath!, name });
@@ -3859,9 +3905,17 @@ export default function App() {
             const toGithub = publishDraft.toGithub && ghOk;
             const toGitee = publishDraft.toGitee && geOk;
             if (!ensureFeature("publishRemote")) return;
+            // Nothing selected → keep local only.
+            if (!publishDraft.toGithub && !publishDraft.toGitee) {
+              setPublishDialog(null);
+              setNotice("已使用本地仓库，可稍后在设置或协作中创建远程。");
+              return;
+            }
             if (!toGithub && !toGitee) {
-              if (!ghOk && !geOk) {
-                promptPlatformLogin("github", "创建远程仓库");
+              if (publishDraft.toGithub && !ghOk) {
+                promptPlatformLogin("github", "创建 GitHub 仓库");
+              } else if (publishDraft.toGitee && !geOk) {
+                promptPlatformLogin("gitee", "创建 Gitee 仓库");
               }
               return;
             }

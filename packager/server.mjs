@@ -3,6 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { authStatusPublic } from "./github-auth.mjs";
+import {
+  DEFAULT_OWNER,
+  DEFAULT_REPO,
+  normalizeTag,
+  uploadReleaseAssets,
+} from "./github-upload.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -31,10 +38,24 @@ let buildProc = null;
 let cleanProc = null;
 const sseClients = new Set();
 
+/** @type {string | null} */
+let currentEmitJobId = null;
+let jobSeq = 0;
+/** @type {Map<string, any>} */
+const jobsById = new Map();
+/** @type {string[]} newest-first */
+const jobOrder = [];
+/** @type {string | null} */
+let activeJobId = null;
+let pumpActive = false;
+
 const TARGET_DIR = path.join(ROOT, "src-tauri", "target");
 const NSIS_DIR = path.join(TARGET_DIR, "release", "bundle", "nsis");
 const DIST_DIR = path.join(ROOT, "dist");
 const NODE_MODULES = path.join(ROOT, "node_modules");
+const WEB_OUT_DIR = path.join(ROOT, "release", "web");
+const DELTA_OUT_DIR = path.join(ROOT, "release", "delta");
+const HISTORY_DIR = path.join(ROOT, "历史版本");
 
 function dirSizeBytes(dir) {
   if (!fs.existsSync(dir)) return 0;
@@ -82,7 +103,202 @@ function diskUsage() {
 }
 
 function busy() {
-  return Boolean(buildProc || cleanProc);
+  return Boolean(
+    activeJobId ||
+      [...jobsById.values()].some((j) => j.status === "queued" || j.status === "running"),
+  );
+}
+
+function publicJob(job) {
+  if (!job) return null;
+  return {
+    id: job.id,
+    type: job.type,
+    title: job.title,
+    status: job.status,
+    progress: job.progress,
+    message: job.message,
+    createdAt: job.createdAt,
+    finishedAt: job.finishedAt || null,
+    ok: job.status === "done",
+    artifacts: job.artifacts || null,
+    installer: job.installer || null,
+    releaseUrl: job.releaseUrl || null,
+    logTail: (job.logs || []).slice(-60).join(""),
+  };
+}
+
+function snapshotJobs() {
+  return {
+    jobs: jobOrder.map((id) => publicJob(jobsById.get(id))).filter(Boolean),
+    activeJobId,
+    busy: busy(),
+  };
+}
+
+function broadcastJobs() {
+  broadcast("jobs", snapshotJobs());
+}
+
+function appendJobLog(jobId, text) {
+  const job = jobsById.get(jobId);
+  if (!job) return;
+  const line = text.endsWith("\n") ? text : `${text}\n`;
+  job.logs.push(line);
+  if (job.logs.length > 2500) job.logs.splice(0, job.logs.length - 2000);
+}
+
+function emitStatus(data) {
+  const jobId = data.jobId || currentEmitJobId;
+  if (jobId && jobsById.has(jobId)) {
+    const job = jobsById.get(jobId);
+    if (data.progress != null) job.progress = data.progress;
+    if (data.message != null) job.message = data.message;
+    if (data.artifacts) job.artifacts = data.artifacts;
+    if (data.installer) job.installer = data.installer;
+    if (data.releaseUrl) job.releaseUrl = data.releaseUrl;
+    if (data.disk) job.disk = data.disk;
+    if (data.running === false) {
+      if (data.ok) {
+        job.status = "done";
+        job.progress = data.progress != null ? data.progress : 100;
+      } else if (job.status === "running" || job.status === "queued") {
+        job.status = "error";
+      }
+      job.finishedAt = Date.now();
+      if (data.message) job.message = data.message;
+    } else if (data.running === true && job.status === "queued") {
+      job.status = "running";
+    }
+    broadcast("job", publicJob(job));
+    broadcastJobs();
+  }
+  broadcast("status", { ...data, jobId: jobId || data.jobId || null });
+}
+
+function emitLog(text) {
+  const line = text.endsWith("\n") ? text : `${text}\n`;
+  if (currentEmitJobId) appendJobLog(currentEmitJobId, line);
+  broadcast("log", { text: line, jobId: currentEmitJobId });
+}
+
+function enqueueJob({ type, title, payload }) {
+  const id = `job-${++jobSeq}-${Date.now().toString(36)}`;
+  const job = {
+    id,
+    type,
+    title,
+    payload: payload || {},
+    status: "queued",
+    progress: 0,
+    message: "排队中…",
+    createdAt: Date.now(),
+    logs: [],
+  };
+  jobsById.set(id, job);
+  jobOrder.unshift(id);
+  while (jobOrder.length > 50) {
+    const oldId = jobOrder[jobOrder.length - 1];
+    const old = jobsById.get(oldId);
+    if (old && (old.status === "done" || old.status === "error" || old.status === "cancelled")) {
+      jobOrder.pop();
+      jobsById.delete(oldId);
+    } else {
+      break;
+    }
+  }
+  broadcastJobs();
+  void pumpJobs();
+  return publicJob(job);
+}
+
+function cancelQueuedJob(jobId) {
+  const job = jobsById.get(jobId);
+  if (!job) throw new Error("任务不存在");
+  if (job.status !== "queued") throw new Error("只能取消排队中的任务");
+  job.status = "cancelled";
+  job.message = "已取消";
+  job.finishedAt = Date.now();
+  broadcast("job", publicJob(job));
+  broadcastJobs();
+  return publicJob(job);
+}
+
+async function pumpJobs() {
+  if (pumpActive) return;
+  pumpActive = true;
+  try {
+    for (;;) {
+      const nextId = [...jobOrder]
+        .reverse()
+        .find((id) => jobsById.get(id)?.status === "queued");
+      if (!nextId) break;
+      const job = jobsById.get(nextId);
+      activeJobId = nextId;
+      currentEmitJobId = nextId;
+      job.status = "running";
+      job.progress = 1;
+      job.message = "开始执行…";
+      broadcast("job", publicJob(job));
+      broadcastJobs();
+      try {
+        await executeJob(job);
+        if (job.status === "running") {
+          job.status = "done";
+          job.progress = 100;
+          if (!job.message || job.message === "开始执行…") job.message = "完成";
+          job.finishedAt = Date.now();
+        }
+      } catch (e) {
+        job.status = "error";
+        job.message = String(e.message || e);
+        job.finishedAt = Date.now();
+        emitLog(`# 失败：${job.message}\n`);
+      }
+      currentEmitJobId = null;
+      activeJobId = null;
+      broadcast("job", publicJob(job));
+      broadcastJobs();
+      emitStatus({
+        jobId: job.id,
+        kind: job.type,
+        running: false,
+        progress: job.progress,
+        message: job.message,
+        ok: job.status === "done",
+        artifacts: job.artifacts || null,
+        installer: job.installer || null,
+        releaseUrl: job.releaseUrl || null,
+        disk: job.disk || diskUsage(),
+      });
+    }
+  } finally {
+    pumpActive = false;
+    currentEmitJobId = null;
+    activeJobId = null;
+  }
+}
+
+async function executeJob(job) {
+  switch (job.type) {
+    case "build":
+      await startBuild(job.payload.target, job.payload.winVariant);
+      break;
+    case "clean":
+      await startCleanAsync();
+      break;
+    case "pack-web":
+      await startPackWeb(job.payload.version, job.payload.minNativeVersion);
+      break;
+    case "pack-delta":
+      await startPackDelta(job.payload);
+      break;
+    case "upload":
+      await startUploadRelease(job.payload);
+      break;
+    default:
+      throw new Error(`未知任务类型：${job.type}`);
+  }
 }
 
 function readVersions() {
@@ -403,8 +619,7 @@ function promoteWinArtifact(variant, version) {
 
   const taggedName = preferred.name.replace(
     /-setup\.exe$/i,
-    `-setup-${variant}.exe`,
-  );
+    `-setup-${variant}.exe`);
   const taggedPath = path.join(NSIS_DIR, taggedName);
   if (path.resolve(preferred.path) !== path.resolve(taggedPath)) {
     if (fs.existsSync(taggedPath)) fs.rmSync(taggedPath, { force: true });
@@ -437,103 +652,103 @@ function normalizeWinVariant(raw) {
   throw new Error(`未知 Windows 包类型：${raw}（可选 light / full / both）`);
 }
 
-function startClean() {
-  if (busy()) {
-    throw new Error("已有任务在进行中，请稍后再清理");
-  }
-
-  const before = diskUsage();
-  broadcast("status", {
-    running: true,
-    kind: "clean",
-    progress: 5,
-    message: `正在清理构建缓存（当前 ${before.totalLabel}）…`,
-  });
-  broadcast("log", {
-    text: `$ cargo clean\n# 并删除 dist/\n# 清理前：target ${before.targetLabel} · dist ${before.distLabel}\n`,
-  });
-
-  cleanProc = spawn("cargo clean", {
-    cwd: path.join(ROOT, "src-tauri"),
-    env: { ...process.env, FORCE_COLOR: "0" },
-    shell: true,
-    windowsHide: true,
-  });
-
-  const onChunk = (buf) => {
-    const text = buf.toString("utf8");
-    for (const line of text.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      broadcast("log", { text: `${line}\n` });
-      broadcast("status", {
-        running: true,
-        kind: "clean",
-        progress: 45,
-        message: line.slice(0, 160),
-      });
-    }
-  };
-
-  cleanProc.stdout.on("data", onChunk);
-  cleanProc.stderr.on("data", onChunk);
-
-  cleanProc.on("error", (err) => {
-    cleanProc = null;
-    broadcast("log", { text: `${err.message}\n` });
-    broadcast("status", {
-      running: false,
-      kind: "clean",
-      progress: 0,
-      ok: false,
-      message: `清理失败：${err.message}`,
-      disk: diskUsage(),
-    });
-  });
-
-  cleanProc.on("close", (code) => {
-    cleanProc = null;
-    broadcast("status", {
+function startCleanAsync() {
+  return new Promise((resolve) => {
+    const before = diskUsage();
+    emitStatus({
       running: true,
       kind: "clean",
-      progress: 80,
-      message: "正在删除前端 dist…",
+      progress: 5,
+      message: `正在清理构建缓存（当前 ${before.totalLabel}）…`,
+    });
+    emitLog(
+      `$ cargo clean\n# 并删除 dist/\n# 清理前：target ${before.targetLabel} · dist ${before.distLabel}\n`,
+    );
+
+    cleanProc = spawn("cargo clean", {
+      cwd: path.join(ROOT, "src-tauri"),
+      env: { ...process.env, FORCE_COLOR: "0" },
+      shell: true,
+      windowsHide: true,
     });
 
-    try {
-      if (fs.existsSync(DIST_DIR)) {
-        fs.rmSync(DIST_DIR, { recursive: true, force: true });
-        broadcast("log", { text: "已删除 dist/\n" });
-      } else {
-        broadcast("log", { text: "dist/ 不存在，跳过\n" });
+    const onChunk = (buf) => {
+      const text = buf.toString("utf8");
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        emitLog(`${line}\n`);
+        emitStatus({
+          running: true,
+          kind: "clean",
+          progress: 45,
+          message: line.slice(0, 160),
+        });
       }
-    } catch (e) {
-      broadcast("log", { text: `删除 dist 失败：${e.message}\n` });
-    }
+    };
 
-    const after = diskUsage();
-    const freed = Math.max(0, before.total - after.total);
-    if (code === 0) {
-      broadcast("log", {
-        text: `# 清理完成：释放约 ${formatBytes(freed)}，当前 ${after.totalLabel}\n`,
-      });
-      broadcast("status", {
+    cleanProc.stdout.on("data", onChunk);
+    cleanProc.stderr.on("data", onChunk);
+
+    cleanProc.on("error", (err) => {
+      cleanProc = null;
+      emitLog(`${err.message}\n`);
+      emitStatus({
         running: false,
         kind: "clean",
-        progress: 100,
-        ok: true,
-        message: `清理完成，约释放 ${formatBytes(freed)}（当前 ${after.totalLabel}）`,
-        disk: after,
-      });
-    } else {
-      broadcast("status", {
-        running: false,
-        kind: "clean",
-        progress: after.total ? 60 : 100,
+        progress: 0,
         ok: false,
-        message: `cargo clean 退出码 ${code}（当前 ${after.totalLabel}）`,
-        disk: after,
+        message: `清理失败：${err.message}`,
+        disk: diskUsage(),
       });
-    }
+      resolve();
+    });
+
+    cleanProc.on("close", (code) => {
+      cleanProc = null;
+      emitStatus({
+        running: true,
+        kind: "clean",
+        progress: 80,
+        message: "正在删除前端 dist…",
+      });
+
+      try {
+        if (fs.existsSync(DIST_DIR)) {
+          fs.rmSync(DIST_DIR, { recursive: true, force: true });
+          emitLog("已删除 dist/\n");
+        } else {
+          emitLog("dist/ 不存在，跳过\n");
+        }
+      } catch (e) {
+        emitLog(`删除 dist 失败：${e.message}\n`);
+      }
+
+      const after = diskUsage();
+      const freed = Math.max(0, before.total - after.total);
+      if (code === 0) {
+        emitLog(
+          `# 清理完成：释放约 ${formatBytes(freed)}，当前 ${after.totalLabel}\n`,
+        );
+        emitStatus({
+          running: false,
+          kind: "clean",
+          progress: 100,
+          ok: true,
+          message: `清理完成，约释放 ${formatBytes(freed)}（当前 ${after.totalLabel}）`,
+          disk: after,
+        });
+      } else {
+        emitStatus({
+          running: false,
+          kind: "clean",
+          progress: after.total ? 60 : 100,
+          ok: false,
+          message: `cargo clean 退出码 ${code}（当前 ${after.totalLabel}）`,
+          disk: after,
+        });
+      }
+      resolve();
+    });
   });
 }
 
@@ -662,10 +877,6 @@ function linuxBuildStep() {
 }
 
 async function startBuild(target, winVariantRaw) {
-  if (busy()) {
-    throw new Error("已有任务在进行中");
-  }
-
   const platform = normalizeTarget(target);
   const winVariant =
     platform === "linux" ? "both" : normalizeWinVariant(winVariantRaw);
@@ -683,7 +894,7 @@ async function startBuild(target, winVariantRaw) {
         ? "Linux"
         : winLabel;
 
-  broadcast("status", {
+  emitStatus( {
     running: true,
     kind: "build",
     target: platform,
@@ -715,11 +926,9 @@ async function startBuild(target, winVariantRaw) {
     if (step.variant === "full") {
       try {
         const wv = ensureWebView2OfflineInstaller();
-        broadcast("log", {
-          text: `# WebView2 离线安装包就绪：${wv}\n`,
-        });
+        emitLog(`# WebView2 离线安装包就绪：${wv}\n`);
       } catch (e) {
-        broadcast("status", {
+        emitStatus( {
           running: false,
           kind: "build",
           target: platform,
@@ -732,10 +941,8 @@ async function startBuild(target, winVariantRaw) {
       }
     }
 
-    broadcast("log", {
-      text: `\n$ ${step.display || step.command}\n# —— ${step.name} ——\n`,
-    });
-    broadcast("status", {
+    emitLog(`\n$ ${step.display || step.command}\n# —— ${step.name} ——\n`);
+    emitStatus( {
       running: true,
       kind: "build",
       target: platform,
@@ -749,8 +956,8 @@ async function startBuild(target, winVariantRaw) {
         progress,
         base + Math.floor(estimateProgress(line, 0) / steps.length),
       );
-      broadcast("log", { text: `${line}\n` });
-      broadcast("status", {
+      emitLog(`${line}\n`);
+      emitStatus( {
         running: true,
         kind: "build",
         target: platform,
@@ -761,7 +968,7 @@ async function startBuild(target, winVariantRaw) {
     });
 
     if (result.code !== 0) {
-      broadcast("status", {
+      emitStatus( {
         running: false,
         kind: "build",
         target: platform,
@@ -776,11 +983,9 @@ async function startBuild(target, winVariantRaw) {
     if (step.variant === "light" || step.variant === "full") {
       try {
         const promoted = promoteWinArtifact(step.variant, version);
-        broadcast("log", {
-          text: `# 已生成 ${promoted.name}\n`,
-        });
+        emitLog(`# 已生成 ${promoted.name}\n`);
       } catch (e) {
-        broadcast("status", {
+        emitStatus( {
           running: false,
           kind: "build",
           target: platform,
@@ -802,7 +1007,7 @@ async function startBuild(target, winVariantRaw) {
     artifacts[0] ||
     null;
 
-  broadcast("status", {
+  emitStatus( {
     running: false,
     kind: "build",
     target: platform,
@@ -816,6 +1021,437 @@ async function startBuild(target, winVariantRaw) {
       name: a.name,
       path: a.path,
     })),
+    disk: diskUsage(),
+  });
+}
+
+function listSetupCandidates() {
+  /** @type {{ name: string, path: string, mtime: number, size: number, sizeLabel: string }[]} */
+  const items = [];
+  const dirs = [NSIS_DIR, WEB_OUT_DIR, DELTA_OUT_DIR, HISTORY_DIR];
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    const stack = [dir];
+    while (stack.length) {
+      const cur = stack.pop();
+      let entries;
+      try {
+        entries = fs.readdirSync(cur, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        const full = path.join(cur, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(full);
+          continue;
+        }
+        if (
+          entry.isFile() &&
+          /-setup(?:-(?:light|full))?\.exe$/i.test(entry.name)
+        ) {
+          try {
+            const st = fs.statSync(full);
+            items.push({
+              name: entry.name,
+              path: full,
+              mtime: st.mtimeMs,
+              size: st.size,
+              sizeLabel: formatBytes(st.size),
+            });
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+  }
+  items.sort((a, b) => b.mtime - a.mtime);
+  // Dedupe by path
+  const seen = new Set();
+  return items.filter((it) => {
+    const key = path.resolve(it.path).toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function listDirArtifacts(dir, pred) {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter(pred)
+    .map((name) => {
+      const full = path.join(dir, name);
+      const st = fs.statSync(full);
+      return {
+        name,
+        path: full,
+        mtime: st.mtimeMs,
+        size: st.size,
+        sizeLabel: formatBytes(st.size),
+      };
+    })
+    .sort((a, b) => b.mtime - a.mtime);
+}
+
+/** Collect A/B/C artifacts ready to publish for a version. */
+function collectPublishables(versionRaw) {
+  const version = normalizeVersionTag(versionRaw || currentVersion());
+  /** @type {{ channel: string, kind: string, name: string, path: string, sizeLabel: string }[]} */
+  const items = [];
+
+  // A — Windows setups matching version when possible
+  if (fs.existsSync(NSIS_DIR)) {
+    for (const f of listBundleFiles(NSIS_DIR, (n) =>
+      /-setup(?:-(?:light|full))?\.exe$/i.test(n),
+    )) {
+      if (version && !f.name.includes(version) && !/-setup-(light|full)\.exe$/i.test(f.name)) {
+        // still include recent tagged setups
+      }
+      const kind = isTaggedSetup(f.name, "light")
+        ? "windows-nsis-light"
+        : isTaggedSetup(f.name, "full")
+          ? "windows-nsis-full"
+          : "windows-nsis";
+      const prefer =
+        !version ||
+        f.name.includes(version) ||
+        f.name.toLowerCase().includes("qingzhi");
+      if (!prefer && version) continue;
+      items.push({
+        channel: "A",
+        kind,
+        name: f.name,
+        path: f.path,
+        sizeLabel: formatBytes(fs.statSync(f.path).size),
+      });
+    }
+  }
+
+  for (const a of listDirArtifacts(
+    WEB_OUT_DIR,
+    (f) =>
+      f.toLowerCase() === "qingzhi-web.json" ||
+      (f.toLowerCase().startsWith("qingzhi-web") &&
+        f.toLowerCase().endsWith(".zip")),
+  )) {
+    items.push({
+      channel: "C",
+      kind: a.name.toLowerCase().endsWith(".json") ? "web-manifest" : "web-zip",
+      name: a.name,
+      path: a.path,
+      sizeLabel: a.sizeLabel,
+    });
+  }
+
+  for (const a of listDirArtifacts(
+    DELTA_OUT_DIR,
+    (f) =>
+      f.toLowerCase() === "qingzhi-delta.json" ||
+      f.toLowerCase().endsWith(".qbsdiff"),
+  )) {
+    items.push({
+      channel: "B",
+      kind: a.name.toLowerCase().endsWith(".json")
+        ? "delta-manifest"
+        : "delta-patch",
+      name: a.name,
+      path: a.path,
+      sizeLabel: a.sizeLabel,
+    });
+  }
+
+  // Prefer version-matching A assets first; keep at most 2 A (light+full) for version
+  const aItems = items.filter((i) => i.channel === "A");
+  const others = items.filter((i) => i.channel !== "A");
+  let aPicked = aItems;
+  if (version) {
+    const matched = aItems.filter((i) => i.name.includes(version));
+    if (matched.length) aPicked = matched;
+  }
+  // Deduplicate by name keeping newest path
+  const seen = new Set();
+  const out = [];
+  for (const it of [...aPicked, ...others]) {
+    if (seen.has(it.name)) continue;
+    seen.add(it.name);
+    out.push(it);
+  }
+  return { version, owner: DEFAULT_OWNER, repo: DEFAULT_REPO, items: out };
+}
+
+async function startUploadRelease(body) {
+const version = normalizeVersionTag(body.version || currentVersion());
+  const tag = normalizeTag(body.tag || `v${version}`);
+  const files = Array.isArray(body.files)
+    ? body.files.map((f) => String(f))
+    : [];
+  if (!files.length) throw new Error("请至少选择一个要上传的文件");
+
+  let progress = 2;
+  emitStatus( {
+    running: true,
+    kind: "upload",
+    progress,
+    message: `正在上传到 GitHub ${DEFAULT_OWNER}/${DEFAULT_REPO} ${tag}…`,
+  });
+  emitLog(`\n# —— 上传 Release ${tag} → ${DEFAULT_OWNER}/${DEFAULT_REPO} ——\n`);
+
+  try {
+    const result = await uploadReleaseAssets({
+      tag,
+      title: body.title || tag,
+      notes: body.notes || "",
+      files,
+      owner: body.owner || DEFAULT_OWNER,
+      repo: body.repo || DEFAULT_REPO,
+      onLog: (line) => emitLog(`${line}\n`),
+      onProgress: (pct, message) => {
+        progress = Math.max(progress, pct);
+        emitStatus( {
+          running: true,
+          kind: "upload",
+          progress,
+          message,});
+      },
+    });
+    emitLog(`# 完成：${result.htmlUrl}\n# 已上传：${result.uploaded.join(", ")}\n`);
+    emitStatus( {
+      running: false,
+      kind: "upload",
+      progress: 100,
+      ok: true,
+      message: `已上传到 ${result.htmlUrl}`,
+      releaseUrl: result.htmlUrl,
+      artifacts: result.uploaded.map((name) => ({
+        kind: "github-asset",
+        name,
+        path: result.htmlUrl,
+      })),
+    });
+  } catch (e) {
+    emitLog(`# 上传失败：${e.message || e}\n`);
+    emitStatus( {
+      running: false,
+      kind: "upload",
+      progress,
+      ok: false,
+      message: String(e.message || e),
+    });
+  } finally {  }
+}
+
+async function startPackWeb(versionRaw, minNativeRaw) {
+  const version = normalizeVersionTag(versionRaw || currentVersion());
+  if (!version) throw new Error("版本号无效");
+  const minNative = normalizeVersionTag(minNativeRaw || version) || version;
+
+  if (version !== currentVersion()) {
+    writeVersions(version);
+  }
+
+  let progress = 2;
+  emitStatus( {
+    running: true,
+    kind: "pack-web",
+    progress,
+    message: `开始打包前端热更新 C（v${version}）…`,
+  });
+  emitLog(`\n# —— 通道 C：前端热更新 ——\n# version=${version} minNative=${minNative}\n`);
+
+  const steps = [
+    {
+      name: "前端构建",
+      command: "npm run build",
+      display: "npm run build",
+    },
+    {
+      name: "打包热更资源",
+      argv: [
+        process.execPath,
+        path.join(ROOT, "scripts", "pack-web-update.mjs"),
+        "--version",
+        version,
+        "--min-native",
+        minNative,
+      ],
+      display: `node scripts/pack-web-update.mjs --version ${version} --min-native ${minNative}`,
+    },
+  ];
+
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    const base = Math.floor((i / steps.length) * 90);
+    progress = Math.max(progress, base + 2);
+    emitLog(`\n$ ${step.display || step.command}\n# —— ${step.name} ——\n`);
+    emitStatus( {
+      running: true,
+      kind: "pack-web",
+      progress,
+      message: `正在 ${step.name}…`,
+    });
+
+    const result = await spawnLogged(step, { cwd: ROOT }, (line) => {
+      progress = Math.min(95, Math.max(progress, base + 10));
+      emitLog(`${line}\n`);
+      emitStatus( {
+        running: true,
+        kind: "pack-web",
+        progress,
+        message: `[${step.name}] ${line.slice(0, 140)}`,
+      });
+    });
+
+    if (result.code !== 0) {
+      emitStatus( {
+        running: false,
+        kind: "pack-web",
+        progress,
+        ok: false,
+        message: `${step.name} 失败（退出码 ${result.code}）`,
+      });
+      return;
+    }
+  }
+
+  const artifacts = listDirArtifacts(
+    WEB_OUT_DIR,
+    (f) =>
+      f.toLowerCase() === "qingzhi-web.json" ||
+      (f.toLowerCase().startsWith("qingzhi-web") && f.toLowerCase().endsWith(".zip")),
+  ).map((a) => ({
+    kind: a.name.toLowerCase().endsWith(".json")
+      ? "web-manifest"
+      : "web-zip",
+    name: a.name,
+    path: a.path,
+  }));
+
+  emitStatus( {
+    running: false,
+    kind: "pack-web",
+    progress: 100,
+    ok: true,
+    message: `前端热更新 C 完成 → release/web/（上传 zip + json 到 Release）`,
+    installer: artifacts[0]
+      ? { name: artifacts[0].name, path: artifacts[0].path }
+      : null,
+    artifacts,
+    disk: diskUsage(),
+  });
+}
+
+async function startPackDelta(body) {
+  const fromPath = path.resolve(String(body.fromPath || ""));
+  const toPath = path.resolve(String(body.toPath || ""));
+  const fromVersion = normalizeVersionTag(body.fromVersion);
+  const toVersion = normalizeVersionTag(body.toVersion || currentVersion());
+  if (!fromVersion || !toVersion) {
+    throw new Error("请填写有效的 from/to 版本号");
+  }
+  if (!fs.existsSync(fromPath)) {
+    throw new Error(`找不到旧安装包：${fromPath}`);
+  }
+  if (!fs.existsSync(toPath)) {
+    throw new Error(`找不到新安装包：${toPath}`);
+  }
+
+  const fullAssetName =
+    String(body.fullAssetName || "").trim() || path.basename(toPath);
+  fs.mkdirSync(DELTA_OUT_DIR, { recursive: true });
+
+  let progress = 2;
+  emitStatus( {
+    running: true,
+    kind: "pack-delta",
+    progress,
+    message: `开始打包差分 B（${fromVersion} → ${toVersion}）…`,
+  });
+  emitLog(`\n# —— 通道 B：差分安装包 ——\n# from=${fromPath}\n# to=${toPath}\n`);
+
+  const step = {
+    name: "生成差分",
+    argv: [
+      "cargo",
+      "run",
+      "--bin",
+      "qingzhi-delta",
+      "--",
+      "--from",
+      fromPath,
+      "--to",
+      toPath,
+      "--from-version",
+      fromVersion,
+      "--to-version",
+      toVersion,
+      "--full-asset-name",
+      fullAssetName,
+      "--out-dir",
+      DELTA_OUT_DIR,
+    ],
+    display: `cargo run --bin qingzhi-delta -- ${fromVersion} → ${toVersion}`,
+  };
+
+  emitLog(`\n$ ${step.display}\n`);
+  emitStatus( {
+    running: true,
+    kind: "pack-delta",
+    progress: 10,
+    message: "正在生成 qbsdiff 差分（大安装包会较慢、占内存）…",
+  });
+
+  const result = await spawnLogged(
+    step,
+    { cwd: path.join(ROOT, "src-tauri") },
+    (line) => {
+      progress = Math.min(95, Math.max(progress + 1, 15));
+      emitLog(`${line}\n`);
+      emitStatus( {
+        running: true,
+        kind: "pack-delta",
+        progress,
+        message: line.slice(0, 160),
+      });
+    },
+  );
+
+  if (result.code !== 0) {
+    emitStatus( {
+      running: false,
+      kind: "pack-delta",
+      progress,
+      ok: false,
+      message: `差分打包失败（退出码 ${result.code}）`,
+    });
+    return;
+  }
+
+  const artifacts = listDirArtifacts(
+    DELTA_OUT_DIR,
+    (f) =>
+      f.toLowerCase() === "qingzhi-delta.json" ||
+      f.toLowerCase().endsWith(".qbsdiff"),
+  ).map((a) => ({
+    kind: a.name.toLowerCase().endsWith(".json")
+      ? "delta-manifest"
+      : "delta-patch",
+    name: a.name,
+    path: a.path,
+  }));
+
+  emitStatus( {
+    running: false,
+    kind: "pack-delta",
+    progress: 100,
+    ok: true,
+    message: `差分 B 完成 → release/delta/（与全量 setup 一并上传 Release；失败时应用会回退 A）`,
+    installer: artifacts[0]
+      ? { name: artifacts[0].name, path: artifacts[0].path }
+      : null,
+    artifacts,
     disk: diskUsage(),
   });
 }
@@ -874,11 +1510,84 @@ const server = http.createServer(async (req, res) => {
         fs.statSync(FILES.webview2).size >= WEBVIEW2_MIN_BYTES,
       wslDistro: WSL_DISTRO,
       nodeModulesPresent: fs.existsSync(NODE_MODULES),
+      setupCandidates: listSetupCandidates().slice(0, 40),
+      webOutDir: WEB_OUT_DIR,
+      deltaOutDir: DELTA_OUT_DIR,
+      github: authStatusPublic(),
+      updateRepo: { owner: DEFAULT_OWNER, repo: DEFAULT_REPO },
+      publishables: collectPublishables(current),
+      jobs: snapshotJobs(),
     });
     return;
   }
 
-  if (req.method === "POST" && url.pathname === "/api/build") {
+  if (req.method === "GET" && url.pathname === "/api/github-auth") {
+    sendJson(res, 200, authStatusPublic());
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/publishables") {
+    const version = url.searchParams.get("version") || currentVersion();
+    sendJson(res, 200, collectPublishables(version));
+    return;
+  }
+
+    if (req.method === "POST" && url.pathname === "/api/upload-release") {
+    try {
+      const body = await readBody(req);
+      const files = Array.isArray(body.files) ? body.files : [];
+      const job = enqueueJob({
+        type: "upload",
+        title: `上传 GitHub Release ${body.tag || body.version || ""}`.trim(),
+        payload: body,
+      });
+      sendJson(res, 200, { ok: true, job });
+    } catch (e) {
+      sendJson(res, 400, { ok: false, error: String(e.message || e) });
+    }
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/setup-candidates") {
+    sendJson(res, 200, { items: listSetupCandidates().slice(0, 40) });
+    return;
+  }
+
+    if (req.method === "POST" && url.pathname === "/api/pack-web") {
+    try {
+      const body = await readBody(req);
+      const ver = String(body.version || currentVersion()).trim();
+      const job = enqueueJob({
+        type: "pack-web",
+        title: `C 前端热更新 v${ver}`,
+        payload: {
+          version: body.version,
+          minNativeVersion: body.minNativeVersion,
+        },
+      });
+      sendJson(res, 200, { ok: true, job });
+    } catch (e) {
+      sendJson(res, 400, { ok: false, error: String(e.message || e) });
+    }
+    return;
+  }
+
+    if (req.method === "POST" && url.pathname === "/api/pack-delta") {
+    try {
+      const body = await readBody(req);
+      const job = enqueueJob({
+        type: "pack-delta",
+        title: `B 差分 ${body.fromVersion || "?"} → ${body.toVersion || "?"}`,
+        payload: body,
+      });
+      sendJson(res, 200, { ok: true, job });
+    } catch (e) {
+      sendJson(res, 400, { ok: false, error: String(e.message || e) });
+    }
+    return;
+  }
+
+    if (req.method === "POST" && url.pathname === "/api/build") {
     try {
       const body = await readBody(req);
       if (body.version) {
@@ -886,12 +1595,17 @@ const server = http.createServer(async (req, res) => {
       }
       const target = normalizeTarget(body.target || "both");
       const winVariant = normalizeWinVariant(body.winVariant || "both");
-      void startBuild(target, winVariant);
+      const job = enqueueJob({
+        type: "build",
+        title: `A 全量打包 (${target}/${winVariant})`,
+        payload: { target, winVariant },
+      });
       sendJson(res, 200, {
         ok: true,
         current: currentVersion(),
         target,
         winVariant,
+        job,
       });
     } catch (e) {
       sendJson(res, 400, { ok: false, error: String(e.message || e) });
@@ -899,10 +1613,30 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === "POST" && url.pathname === "/api/clean") {
+    if (req.method === "POST" && url.pathname === "/api/clean") {
     try {
-      startClean();
-      sendJson(res, 200, { ok: true });
+      const job = enqueueJob({
+        type: "clean",
+        title: "清理构建缓存",
+        payload: {},
+      });
+      sendJson(res, 200, { ok: true, job });
+    } catch (e) {
+      sendJson(res, 400, { ok: false, error: String(e.message || e) });
+    }
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/jobs") {
+    sendJson(res, 200, snapshotJobs());
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/jobs/cancel") {
+    try {
+      const body = await readBody(req);
+      const job = cancelQueuedJob(String(body.id || ""));
+      sendJson(res, 200, { ok: true, job });
     } catch (e) {
       sendJson(res, 400, { ok: false, error: String(e.message || e) });
     }
@@ -926,14 +1660,21 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       let target;
       if (body.path) {
-        target = path.dirname(String(body.path));
+        const p = String(body.path);
+        target = fs.existsSync(p) && fs.statSync(p).isDirectory()
+          ? p
+          : path.dirname(p);
       } else if (body.kind === "linux") {
         target = path.join(ROOT, "src-tauri", "target", "release", "bundle");
+      } else if (body.kind === "web") {
+        target = WEB_OUT_DIR;
+      } else if (body.kind === "delta") {
+        target = DELTA_OUT_DIR;
       } else {
         target = path.join(ROOT, "src-tauri", "target", "release", "bundle", "nsis");
       }
       if (!fs.existsSync(target)) {
-        target = path.join(ROOT, "src-tauri", "target", "release", "bundle");
+        fs.mkdirSync(target, { recursive: true });
       }
       if (process.platform === "win32") {
         spawn("explorer", [target], { detached: true, stdio: "ignore" }).unref();
@@ -952,7 +1693,7 @@ server.listen(PORT, "127.0.0.1", () => {
   const url = `http://127.0.0.1:${PORT}/`;
   console.log(`青枝打包工具已启动：${url}`);
   console.log(
-    "功能：Windows 轻量/完整包、Linux 打包、清理构建缓存、版本号同步",
+    "功能：A/B/C 打包 · 上传 GitHub Release（lizhihufa/gittoos）· Linux · 清理缓存",
   );
   if (process.platform === "win32") {
     spawn("cmd", ["/c", "start", "", url], {

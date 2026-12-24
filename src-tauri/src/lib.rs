@@ -1,5 +1,7 @@
 mod collab;
+mod delta_update;
 mod git;
+mod hotweb;
 mod paths;
 mod permissions;
 mod secret_store;
@@ -2204,8 +2206,77 @@ async fn download_app_update(asset_url: String, asset_name: String) -> Result<St
 }
 
 #[tauri::command]
-async fn launch_app_installer(path: String, exit_app: bool) -> Result<(), String> {
-    update::launch_installer(&path, exit_app)
+async fn launch_app_installer(
+    path: String,
+    exit_app: bool,
+    version: Option<String>,
+) -> Result<(), String> {
+    let ver = version.unwrap_or_default();
+    if ver.trim().is_empty() {
+        update::launch_installer(&path, exit_app)
+    } else {
+        update::launch_installer_versioned(&path, &ver, exit_app)
+    }
+}
+
+#[tauri::command]
+async fn apply_web_update(
+    asset_url: String,
+    asset_name: String,
+    sha256: String,
+    version: String,
+    min_native_version: String,
+) -> Result<hotweb::HotwebStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        update::download_and_apply_web_update(
+            &asset_url,
+            &asset_name,
+            &sha256,
+            &version,
+            &min_native_version,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_hotweb_status(current_version: String) -> Result<hotweb::HotwebStatus, String> {
+    Ok(hotweb::status(&current_version))
+}
+
+#[tauri::command]
+async fn clear_hotweb_update() -> Result<(), String> {
+    hotweb::clear_active()
+}
+
+#[tauri::command]
+async fn apply_delta_update(
+    patch_url: String,
+    patch_name: String,
+    patch_sha256: String,
+    from_version: String,
+    to_version: String,
+    base_sha256: String,
+    result_sha256: String,
+    fallback_url: String,
+    fallback_name: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        update::download_and_apply_delta_update(
+            &patch_url,
+            &patch_name,
+            &patch_sha256,
+            &from_version,
+            &to_version,
+            &base_sha256,
+            &result_sha256,
+            &fallback_url,
+            &fallback_name,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -3023,6 +3094,10 @@ pub fn run() {
     #[cfg(windows)]
     webview2::ensure_webview2();
 
+    let mut context = tauri::generate_context!();
+    let native_version = context.package_info().version.to_string();
+    hotweb::install_into_context(&mut context, &native_version);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -3157,6 +3232,10 @@ pub fn run() {
             check_app_update,
             download_app_update,
             launch_app_installer,
+            apply_web_update,
+            get_hotweb_status,
+            clear_hotweb_update,
+            apply_delta_update,
             publish_github_release,
             list_github_releases,
             delete_github_release_asset,
@@ -3211,6 +3290,6 @@ pub fn run() {
             collab_add_issue_assignees,
             collab_remove_issue_assignees,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
