@@ -56,8 +56,6 @@ const TARGET_DIR = path.join(ROOT, "src-tauri", "target");
 const NSIS_DIR = path.join(TARGET_DIR, "release", "bundle", "nsis");
 const DIST_DIR = path.join(ROOT, "dist");
 const NODE_MODULES = path.join(ROOT, "node_modules");
-const WEB_OUT_DIR = path.join(ROOT, "release", "web");
-const DELTA_OUT_DIR = path.join(ROOT, "release", "delta");
 const HISTORY_DIR = path.join(ROOT, "历史版本");
 /** Authoring source for release notes / in-app 更新公告 (synced into public/ on build). */
 const CHANGELOG_MD = path.join(ROOT, "更新公告.md");
@@ -531,9 +529,6 @@ async function executeJob(job) {
     case "clean":
       await startCleanAsync();
       break;
-    case "pack-web":
-    case "pack-delta":
-      throw new Error("热更新 / 差分已停用，请打包安装包");
     case "upload":
       await startUploadRelease(job.payload);
       break;
@@ -1304,7 +1299,7 @@ async function startBuild(target, winVariantRaw) {
 function listSetupCandidates() {
   /** @type {{ name: string, path: string, mtime: number, size: number, sizeLabel: string }[]} */
   const items = [];
-  const dirs = [NSIS_DIR, WEB_OUT_DIR, DELTA_OUT_DIR, HISTORY_DIR];
+  const dirs = [NSIS_DIR, HISTORY_DIR];
   for (const dir of dirs) {
     if (!fs.existsSync(dir)) continue;
     const stack = [dir];
@@ -1468,6 +1463,17 @@ async function startUploadRelease(body) {
     : [];
   if (!files.length) throw new Error("请至少选择一个要上传的文件");
 
+  // Prevent tagging v0.1.4 while uploading 青枝_0.1.3_*.exe (root cause of "更新后仍是旧版").
+  for (const f of files) {
+    const base = path.basename(f);
+    const m = base.match(/(\d+\.\d+\.\d+)/);
+    if (m && m[1] !== version) {
+      throw new Error(
+        `安装包「${base}」版本是 ${m[1]}，与当前上传版本 ${version} 不一致。请先用目标版本重新打包，再上传。`,
+      );
+    }
+  }
+
   const platformsRaw = String(body.platforms || body.platform || "gitee")
     .toLowerCase()
     .split(/[,+\s]+/)
@@ -1592,219 +1598,6 @@ async function startUploadRelease(body) {
   }
 }
 
-async function startPackWeb(versionRaw, minNativeRaw) {
-  const version = normalizeVersionTag(versionRaw || currentVersion());
-  if (!version) throw new Error("版本号无效");
-  const minNative = normalizeVersionTag(minNativeRaw || version) || version;
-
-  if (version !== currentVersion()) {
-    writeVersions(version);
-  }
-
-  let progress = 2;
-  emitStatus( {
-    running: true,
-    kind: "pack-web",
-    progress,
-    message: `开始打包前端热更新 C（v${version}）…`,
-  });
-  emitLog(`\n# —— 通道 C：前端热更新 ——\n# version=${version} minNative=${minNative}\n`);
-
-  const steps = [
-    {
-      name: "前端构建",
-      command: "npm run build",
-      display: "npm run build",
-    },
-    {
-      name: "打包热更资源",
-      argv: [
-        process.execPath,
-        path.join(ROOT, "scripts", "pack-web-update.mjs"),
-        "--version",
-        version,
-        "--min-native",
-        minNative,
-      ],
-      display: `node scripts/pack-web-update.mjs --version ${version} --min-native ${minNative}`,
-    },
-  ];
-
-  for (let i = 0; i < steps.length; i++) {
-    const step = steps[i];
-    const base = Math.floor((i / steps.length) * 90);
-    progress = Math.max(progress, base + 2);
-    emitLog(`\n$ ${step.display || step.command}\n# —— ${step.name} ——\n`);
-    emitStatus( {
-      running: true,
-      kind: "pack-web",
-      progress,
-      message: `正在 ${step.name}…`,
-    });
-
-    const result = await spawnLogged(step, { cwd: ROOT }, (line) => {
-      progress = Math.min(95, Math.max(progress, base + 10));
-      emitLog(`${line}\n`);
-      emitStatus( {
-        running: true,
-        kind: "pack-web",
-        progress,
-        message: `[${step.name}] ${line.slice(0, 140)}`,
-      });
-    });
-
-    if (result.code !== 0) {
-      emitStatus( {
-        running: false,
-        kind: "pack-web",
-        progress,
-        ok: false,
-        message: `${step.name} 失败（退出码 ${result.code}）`,
-      });
-      return;
-    }
-  }
-
-  const artifacts = listDirArtifacts(
-    WEB_OUT_DIR,
-    (f) =>
-      f.toLowerCase() === "qingzhi-web.json" ||
-      (f.toLowerCase().startsWith("qingzhi-web") && f.toLowerCase().endsWith(".zip")),
-  ).map((a) => ({
-    kind: a.name.toLowerCase().endsWith(".json")
-      ? "web-manifest"
-      : "web-zip",
-    name: a.name,
-    path: a.path,
-  }));
-
-  emitStatus( {
-    running: false,
-    kind: "pack-web",
-    progress: 100,
-    ok: true,
-    message: `前端热更新 C 完成 → release/web/（上传 zip + json 到 Release）`,
-    installer: artifacts[0]
-      ? { name: artifacts[0].name, path: artifacts[0].path }
-      : null,
-    artifacts,
-    disk: diskUsage(),
-  });
-}
-
-async function startPackDelta(body) {
-  const fromPath = path.resolve(String(body.fromPath || ""));
-  const toPath = path.resolve(String(body.toPath || ""));
-  const fromVersion = normalizeVersionTag(body.fromVersion);
-  const toVersion = normalizeVersionTag(body.toVersion || currentVersion());
-  if (!fromVersion || !toVersion) {
-    throw new Error("请填写有效的 from/to 版本号");
-  }
-  if (!fs.existsSync(fromPath)) {
-    throw new Error(`找不到旧安装包：${fromPath}`);
-  }
-  if (!fs.existsSync(toPath)) {
-    throw new Error(`找不到新安装包：${toPath}`);
-  }
-
-  const fullAssetName =
-    String(body.fullAssetName || "").trim() || path.basename(toPath);
-  fs.mkdirSync(DELTA_OUT_DIR, { recursive: true });
-
-  let progress = 2;
-  emitStatus( {
-    running: true,
-    kind: "pack-delta",
-    progress,
-    message: `开始打包差分 B（${fromVersion} → ${toVersion}）…`,
-  });
-  emitLog(`\n# —— 通道 B：差分安装包 ——\n# from=${fromPath}\n# to=${toPath}\n`);
-
-  const step = {
-    name: "生成差分",
-    argv: [
-      "cargo",
-      "run",
-      "--bin",
-      "qingzhi-delta",
-      "--",
-      "--from",
-      fromPath,
-      "--to",
-      toPath,
-      "--from-version",
-      fromVersion,
-      "--to-version",
-      toVersion,
-      "--full-asset-name",
-      fullAssetName,
-      "--out-dir",
-      DELTA_OUT_DIR,
-    ],
-    display: `cargo run --bin qingzhi-delta -- ${fromVersion} → ${toVersion}`,
-  };
-
-  emitLog(`\n$ ${step.display}\n`);
-  emitStatus( {
-    running: true,
-    kind: "pack-delta",
-    progress: 10,
-    message: "正在生成 qbsdiff 差分（大安装包会较慢、占内存）…",
-  });
-
-  const result = await spawnLogged(
-    step,
-    { cwd: path.join(ROOT, "src-tauri") },
-    (line) => {
-      progress = Math.min(95, Math.max(progress + 1, 15));
-      emitLog(`${line}\n`);
-      emitStatus( {
-        running: true,
-        kind: "pack-delta",
-        progress,
-        message: line.slice(0, 160),
-      });
-    },
-  );
-
-  if (result.code !== 0) {
-    emitStatus( {
-      running: false,
-      kind: "pack-delta",
-      progress,
-      ok: false,
-      message: `差分打包失败（退出码 ${result.code}）`,
-    });
-    return;
-  }
-
-  const artifacts = listDirArtifacts(
-    DELTA_OUT_DIR,
-    (f) =>
-      f.toLowerCase() === "qingzhi-delta.json" ||
-      f.toLowerCase().endsWith(".qbsdiff"),
-  ).map((a) => ({
-    kind: a.name.toLowerCase().endsWith(".json")
-      ? "delta-manifest"
-      : "delta-patch",
-    name: a.name,
-    path: a.path,
-  }));
-
-  emitStatus( {
-    running: false,
-    kind: "pack-delta",
-    progress: 100,
-    ok: true,
-    message: `差分 B 完成 → release/delta/（与全量 setup 一并上传 Release；失败时应用会回退 A）`,
-    installer: artifacts[0]
-      ? { name: artifacts[0].name, path: artifacts[0].path }
-      : null,
-    artifacts,
-    disk: diskUsage(),
-  });
-}
-
 function sendJson(res, status, body) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -1882,8 +1675,6 @@ const server = http.createServer(async (req, res) => {
         wslDistro: WSL_DISTRO,
         nodeModulesPresent: fs.existsSync(NODE_MODULES),
         setupCandidates: listSetupCandidates().slice(0, 40),
-        webOutDir: WEB_OUT_DIR,
-        deltaOutDir: DELTA_OUT_DIR,
         github: githubAuthCached(),
         gitee: (() => {
           try {
@@ -1985,41 +1776,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-    if (req.method === "POST" && url.pathname === "/api/pack-web") {
-    try {
-      const body = await readBody(req);
-      const ver = String(body.version || currentVersion()).trim();
-      const job = enqueueJob({
-        type: "pack-web",
-        title: `C 前端热更新 v${ver}`,
-        payload: {
-          version: body.version,
-          minNativeVersion: body.minNativeVersion,
-        },
-      });
-      sendJson(res, 200, { ok: true, job });
-    } catch (e) {
-      sendJson(res, 400, { ok: false, error: String(e.message || e) });
-    }
-    return;
-  }
-
-    if (req.method === "POST" && url.pathname === "/api/pack-delta") {
-    try {
-      const body = await readBody(req);
-      const job = enqueueJob({
-        type: "pack-delta",
-        title: `B 差分 ${body.fromVersion || "?"} → ${body.toVersion || "?"}`,
-        payload: body,
-      });
-      sendJson(res, 200, { ok: true, job });
-    } catch (e) {
-      sendJson(res, 400, { ok: false, error: String(e.message || e) });
-    }
-    return;
-  }
-
-    if (req.method === "POST" && url.pathname === "/api/build") {
+  if (req.method === "POST" && url.pathname === "/api/build") {
     try {
       const body = await readBody(req);
       if (body.version) {
@@ -2098,10 +1855,6 @@ const server = http.createServer(async (req, res) => {
           : path.dirname(p);
       } else if (body.kind === "linux") {
         target = path.join(ROOT, "src-tauri", "target", "release", "bundle");
-      } else if (body.kind === "web") {
-        target = WEB_OUT_DIR;
-      } else if (body.kind === "delta") {
-        target = DELTA_OUT_DIR;
       } else {
         target = path.join(ROOT, "src-tauri", "target", "release", "bundle", "nsis");
       }

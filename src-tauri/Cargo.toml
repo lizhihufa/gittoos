@@ -1,6 +1,6 @@
 [package]
 name = "qingzhi"
-version = "0.1.3"
+version = "0.1.5"
 description = "青枝 — 本地 Git 桌面工具"
 authors = ["理智护发"]
 edition = "2021"
@@ -34,12 +34,6 @@ base64 = "0.22"
 keyring = "3"
 sha2 = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
-qbsdiff = "1.4"
-
-[[bin]]
-name = "qingzhi-delta"
-path = "src/bin/qingzhi_delta.rs"
-
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

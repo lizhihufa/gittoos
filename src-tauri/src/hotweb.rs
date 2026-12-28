@@ -32,6 +32,7 @@ fn state_path() -> Result<PathBuf, String> {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // retained for legacy overlay state / possible re-enable
 pub struct WebManifest {
     pub channel: String,
     pub version: String,
@@ -167,6 +168,7 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+#[allow(dead_code)] // channel C disabled; kept for clear/status compatibility
 pub fn install_zip(zip_path: &Path, manifest: &WebManifest) -> Result<HotwebStatus, String> {
     let version = normalize_version(&manifest.version);
     if version.is_empty() {
@@ -222,6 +224,7 @@ pub fn install_zip(zip_path: &Path, manifest: &WebManifest) -> Result<HotwebStat
     })
 }
 
+#[allow(dead_code)]
 fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let file = File::open(zip_path).map_err(|e| format!("无法打开热更新包：{e}"))?;
     let mut archive = ZipArchive::new(file).map_err(|e| format!("无法解析 zip：{e}"))?;

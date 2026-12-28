@@ -300,27 +300,111 @@ fn is_setup_full(name: &str) -> bool {
     name.to_ascii_lowercase().contains("-setup-full.exe")
 }
 
-/// Prefer light (no embedded WebView2) for updates — full offline WV2 is ~100MB+.
-fn pick_installer_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
-    let light = assets.iter().find(|a| is_setup_light(&a.name));
-    if light.is_some() {
-        return light;
+/// Extract `x.y.z` from installer names like `青枝_0.1.4_x64-setup-light.exe`.
+fn version_in_asset_name(name: &str) -> Option<String> {
+    let bytes = name.as_bytes();
+    let mut i = 0;
+    while i + 4 < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            let mut dots = 0;
+            let mut j = i;
+            while j < bytes.len() {
+                let c = bytes[j];
+                if c.is_ascii_digit() {
+                    j += 1;
+                    continue;
+                }
+                if c == b'.' {
+                    dots += 1;
+                    j += 1;
+                    continue;
+                }
+                break;
+            }
+            if dots >= 2 {
+                let raw = &name[start..j];
+                let ver = normalize_version(raw);
+                if !ver.is_empty() && ver.chars().filter(|c| *c == '.').count() >= 2 {
+                    return Some(ver);
+                }
+            }
+            i = j.max(i + 1);
+        } else {
+            i += 1;
+        }
     }
-    let plain = assets.iter().find(|a| {
-        let n = a.name.to_ascii_lowercase();
-        is_setup_exe(&a.name) && !is_setup_light(&a.name) && !is_setup_full(&a.name) && !n.contains("webview")
-    });
-    if plain.is_some() {
-        return plain;
+    None
+}
+
+fn is_installer_candidate(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    if n.contains("webview") {
+        return false;
     }
-    let full = assets.iter().find(|a| is_setup_full(&a.name));
-    if full.is_some() {
-        return full;
+    is_setup_light(name)
+        || is_setup_full(name)
+        || is_setup_exe(name)
+        || (n.ends_with(".exe") && (n.contains("setup") || n.contains("青枝") || n.contains("qingzhi")))
+}
+
+fn installer_rank(name: &str) -> u8 {
+    if is_setup_light(name) {
+        0
+    } else if is_setup_exe(name) && !is_setup_full(name) {
+        1
+    } else if is_setup_full(name) {
+        2
+    } else {
+        3
     }
-    assets.iter().find(|a| {
-        let n = a.name.to_ascii_lowercase();
-        n.ends_with(".exe") && !n.contains("webview")
-    })
+}
+
+/// Prefer light installer whose filename version matches the Gitee tag.
+fn pick_installer_asset<'a>(
+    assets: &'a [GhAsset],
+    release_ver: &str,
+) -> Result<&'a GhAsset, String> {
+    let candidates: Vec<&GhAsset> = assets
+        .iter()
+        .filter(|a| is_installer_candidate(&a.name))
+        .collect();
+    if candidates.is_empty() {
+        return Err(
+            "最新 Gitee Release 里没有安装包（.exe，优先 *-setup-light.exe）".to_string(),
+        );
+    }
+
+    let matching: Vec<&GhAsset> = candidates
+        .iter()
+        .copied()
+        .filter(|a| {
+            version_in_asset_name(&a.name)
+                .map(|v| v == release_ver)
+                .unwrap_or(false)
+        })
+        .collect();
+
+    let pool = if !matching.is_empty() {
+        matching
+    } else {
+        // Hard fail when filenames carry a different version — avoids installing the wrong build.
+        let found: Vec<String> = candidates
+            .iter()
+            .map(|a| {
+                let v = version_in_asset_name(&a.name).unwrap_or_else(|| "?".into());
+                format!("{}（文件内版本 {v}）", a.name)
+            })
+            .collect();
+        return Err(format!(
+            "Gitee 标签是 v{release_ver}，但附件安装包版本不一致：{}。请重新打包并上传对应版本的安装包（例如 青枝_{release_ver}_x64-setup-light.exe）。",
+            found.join("；")
+        ));
+    };
+
+    pool.into_iter()
+        .min_by_key(|a| installer_rank(&a.name))
+        .ok_or_else(|| "未找到可用安装包".to_string())
 }
 
 fn github_get_json(url: &str, token: Option<&str>) -> Result<String, String> {
@@ -418,19 +502,26 @@ pub fn check_for_update(
     let token = optional_gitee_token();
     let mut release = fetch_gitee_latest_release(&owner, &repo, token.as_deref())?;
 
-    // List payloads often omit attach_files; enrich when logged in.
-    if release.assets.is_empty() {
+    // Enrich attach_files when list has no real installer (or is empty).
+    let needs_attach = release.assets.is_empty()
+        || !release
+            .assets
+            .iter()
+            .any(|a| is_installer_candidate(&a.name));
+    if needs_attach {
         if let (Some(id), Some(tok)) = (release.id, token.as_deref()) {
             if let Ok(files) = gitee_list_attach_files(&owner, &repo, tok, id) {
-                release.assets = files
-                    .into_iter()
-                    .map(|a| GiteeAsset {
-                        id: a.id,
-                        name: a.name,
-                        size: a.size,
-                        browser_download_url: a.download_url,
-                    })
-                    .collect();
+                if !files.is_empty() {
+                    release.assets = files
+                        .into_iter()
+                        .map(|a| GiteeAsset {
+                            id: a.id,
+                            name: a.name,
+                            size: a.size,
+                            browser_download_url: a.download_url,
+                        })
+                        .collect();
+                }
             }
         }
     }
@@ -439,18 +530,14 @@ pub fn check_for_update(
     let frontend = crate::hotweb::effective_frontend_version(&native);
     let release_ver = normalize_version(&release.tag_name);
 
-    // Channel A only: NSIS setup, silent (/S /UPDATE /R). Prefer light (no WV2).
+    // Gitee only: NSIS setup, silent (/S /UPDATE /R). Prefer light matching tag version.
     let gh_assets = gitee_assets_as_gh(&release.assets);
-    let installer = pick_installer_asset(&gh_assets);
+    let asset = pick_installer_asset(&gh_assets, &release_ver)?;
     let shell_newer = match version_cmp(&release_ver, &native) {
         Some(std::cmp::Ordering::Greater) => true,
         Some(_) => false,
         None => release_ver != native && !release_ver.is_empty(),
     };
-
-    let asset = installer.ok_or_else(|| {
-        "最新 Gitee Release 里没有安装包（.exe，优先 *-setup-light.exe）".to_string()
-    })?;
 
     let html_url = release.html_url.clone().unwrap_or_else(|| {
         release
@@ -482,100 +569,6 @@ pub fn check_for_update(
         fallback_asset_name: String::new(),
         fallback_asset_url: String::new(),
     })
-}
-
-/// Download web zip and activate hotweb overlay (channel C).
-pub fn download_and_apply_web_update(
-    asset_url: &str,
-    asset_name: &str,
-    sha256: &str,
-    version: &str,
-    min_native_version: &str,
-) -> Result<crate::hotweb::HotwebStatus, String> {
-    let path = download_update(asset_url, asset_name)?;
-    let manifest = crate::hotweb::WebManifest {
-        channel: "web".to_string(),
-        version: version.to_string(),
-        min_native_version: min_native_version.to_string(),
-        sha256: sha256.to_string(),
-        asset_name: asset_name.to_string(),
-    };
-    let status = crate::hotweb::install_zip(Path::new(&path), &manifest)?;
-    emit_update_progress(100, "前端热更新已就绪");
-    Ok(status)
-}
-
-/// Download delta patch, rebuild installer, cache it; on failure download full installer.
-/// Returns path to the installer ready for silent launch.
-pub fn download_and_apply_delta_update(
-    patch_url: &str,
-    patch_name: &str,
-    patch_sha256: &str,
-    from_version: &str,
-    to_version: &str,
-    base_sha256: &str,
-    result_sha256: &str,
-    fallback_url: &str,
-    fallback_name: &str,
-) -> Result<String, String> {
-    let from = normalize_version(from_version);
-    let to = normalize_version(to_version);
-
-    let try_delta = || -> Result<String, String> {
-        let base = crate::delta_update::find_local_base(&from, base_sha256)
-            .ok_or_else(|| "本地没有匹配的安装包基线，无法差分".to_string())?;
-        emit_update_progress(5, "下载差分补丁…");
-        let patch_path = download_update_range(patch_url, patch_name, 5, 65, false)?;
-        if !patch_sha256.trim().is_empty() {
-            let got = crate::hotweb::sha256_file(Path::new(&patch_path))?;
-            if !got.eq_ignore_ascii_case(patch_sha256.trim()) {
-                return Err(format!(
-                    "差分补丁校验失败（期望 {}，实际 {}）",
-                    patch_sha256.trim(),
-                    got
-                ));
-            }
-        }
-        emit_update_progress(70, "正在重建安装包…");
-        let out_name = if fallback_name.trim().is_empty() {
-            format!("qingzhi-{to}-setup.exe")
-        } else {
-            Path::new(fallback_name)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("qingzhi-setup.exe")
-                .to_string()
-        };
-        let out_path = downloads_dir()?.join(out_name);
-        crate::delta_update::apply_patch_to_file(
-            &base,
-            Path::new(&patch_path),
-            &out_path,
-            result_sha256,
-        )?;
-        let _ = crate::delta_update::cache_installer_base(&out_path, &to);
-        emit_update_progress(100, "差分安装包已就绪");
-        Ok(out_path.display().to_string())
-    };
-
-    match try_delta() {
-        Ok(path) => Ok(path),
-        Err(delta_err) => {
-            if fallback_url.trim().is_empty() {
-                return Err(format!("差分失败且无全量回退：{delta_err}"));
-            }
-            emit_update_progress(10, &format!("差分失败，改下全量包…（{delta_err}）"));
-            let name = if fallback_name.trim().is_empty() {
-                format!("qingzhi-{to}-setup.exe")
-            } else {
-                fallback_name.to_string()
-            };
-            let path = download_update(fallback_url, &name)?;
-            let _ = crate::delta_update::cache_installer_base(Path::new(&path), &to);
-            emit_update_progress(100, "全量安装包已就绪（已回退）");
-            Ok(path)
-        }
-    }
 }
 
 fn downloads_dir() -> Result<PathBuf, String> {

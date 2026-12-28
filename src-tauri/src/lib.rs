@@ -2221,23 +2221,13 @@ async fn launch_app_installer(
 
 #[tauri::command]
 async fn apply_web_update(
-    asset_url: String,
-    asset_name: String,
-    sha256: String,
-    version: String,
-    min_native_version: String,
+    _asset_url: String,
+    _asset_name: String,
+    _sha256: String,
+    _version: String,
+    _min_native_version: String,
 ) -> Result<hotweb::HotwebStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        update::download_and_apply_web_update(
-            &asset_url,
-            &asset_name,
-            &sha256,
-            &version,
-            &min_native_version,
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    Err("前端热更新通道已停用，请使用完整安装包更新".into())
 }
 
 #[tauri::command]
@@ -2252,31 +2242,17 @@ async fn clear_hotweb_update() -> Result<(), String> {
 
 #[tauri::command]
 async fn apply_delta_update(
-    patch_url: String,
-    patch_name: String,
-    patch_sha256: String,
-    from_version: String,
-    to_version: String,
-    base_sha256: String,
-    result_sha256: String,
-    fallback_url: String,
-    fallback_name: String,
+    _patch_url: String,
+    _patch_name: String,
+    _patch_sha256: String,
+    _from_version: String,
+    _to_version: String,
+    _base_sha256: String,
+    _result_sha256: String,
+    _fallback_url: String,
+    _fallback_name: String,
 ) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        update::download_and_apply_delta_update(
-            &patch_url,
-            &patch_name,
-            &patch_sha256,
-            &from_version,
-            &to_version,
-            &base_sha256,
-            &result_sha256,
-            &fallback_url,
-            &fallback_name,
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    Err("差分更新通道已停用，请使用完整安装包更新".into())
 }
 
 #[tauri::command]

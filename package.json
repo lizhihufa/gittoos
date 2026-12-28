@@ -1,7 +1,7 @@
 {
   "name": "qingzhi",
   "private": true,
-  "version": "0.1.3",
+  "version": "0.1.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,8 +19,6 @@
     "tauri:build:linux": "tauri build --bundles deb",
     "tauri:build:all": "npm run tauri:build:win:light && npm run tauri:build:win:full && npm run tauri:build:linux",
     "build:installer": "tauri build --bundles nsis",
-    "pack:web-update": "npm run build && node scripts/pack-web-update.mjs",
-    "pack:delta-update": "node scripts/pack-delta-update.mjs",
     "packager": "node packager/server.mjs"
   },
   "dependencies": {
