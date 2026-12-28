@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 // @ts-expect-error type error without @types/node package
@@ -13,8 +13,28 @@ const pkgVersion = JSON.parse(
   readFileSync(join(rootDir, "package.json"), "utf8"),
 ).version as string;
 
+/** Root 更新公告.md → public/ so the installed app can show it. */
+function syncChangelogPlugin(): Plugin {
+  const src = join(rootDir, "更新公告.md");
+  const dest = join(rootDir, "public", "更新公告.md");
+  const sync = () => {
+    if (!existsSync(src)) return;
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(src, dest);
+  };
+  return {
+    name: "sync-qingzhi-changelog",
+    buildStart() {
+      sync();
+    },
+    configureServer() {
+      sync();
+    },
+  };
+}
+
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), syncChangelogPlugin()],
   clearScreen: false,
   define: {
     // Packager bumps package.json before build; About UI reads this.

@@ -752,3 +752,62 @@ export function SyncConflictDialog({
     </div>
   );
 }
+
+/** Right-hand panel editor for `.gitignore` (not a modal). */
+export function GitignorePane({
+  value,
+  busy,
+  onChange,
+  onClose,
+  onSave,
+}: {
+  value: string;
+  busy: boolean;
+  onChange: (next: string) => void;
+  onClose: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <section className="extra gitignore-extra">
+      <div className="tabs">
+        <button type="button" className="tab active">
+          忽略规则
+        </button>
+        <button type="button" className="tab" disabled={busy} onClick={onClose}>
+          返回
+        </button>
+      </div>
+      <div className="panel pad-block gitignore-pane">
+        <div className="gitignore-pane-head">
+          <div>
+            <h3 className="gitignore-pane-title">.gitignore</h3>
+            <p className="muted small" style={{ margin: "0.25rem 0 0" }}>
+              每行一条规则。左侧「忽略」会写入这里，并取消已跟踪文件的跟踪（不删本地文件）。
+            </p>
+          </div>
+          <div className="row-actions">
+            <button type="button" disabled={busy} onClick={onClose}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={onSave}
+            >
+              保存
+            </button>
+          </div>
+        </div>
+        <textarea
+          className="gitignore-editor"
+          spellCheck={false}
+          disabled={busy}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={"# 例如\nnode_modules/\n*.log\n.DS_Store\n"}
+        />
+      </div>
+    </section>
+  );
+}

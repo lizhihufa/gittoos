@@ -51,6 +51,7 @@ export function useRepoActions(opts: {
   syncProgressActive: MutableRefObject<boolean>;
   applyCore: (core: RepoCore) => void;
   refresh: (path: string, opts?: { background?: boolean }) => Promise<void>;
+  /** Kept for call-site compat; UI no longer locks via this during git ops. */
   setBusy: (busy: boolean) => void;
   setError: (text: string | null) => void;
   setAuthHint: (v: boolean) => void;
@@ -74,7 +75,6 @@ export function useRepoActions(opts: {
     syncProgressActive,
     applyCore,
     refresh,
-    setBusy,
     setError,
     setAuthHint,
     setNotice,
@@ -90,15 +90,21 @@ export function useRepoActions(opts: {
       action: () => Promise<unknown>,
       label?: string,
     ): Promise<boolean> => {
-      if (!repoPath || busyRef.current) return false;
+      if (!repoPath) return false;
+      if (busyRef.current) {
+        // Soft lock: keep UI clickable; only serialize git mutations.
+        setNotice("当前有操作进行中，请稍候再试（顶部进度条表示进行状态）");
+        return false;
+      }
       const path = repoPath;
       const network = isNetworkLabel(label);
       const startedAt = performance.now();
       busyRef.current = true;
-      setBusy(true);
+      // Do NOT setBusy(true): that greys out half the chrome during push/commit.
+      // Progress is shown via sync bar (network) or toast (local).
       setError(null);
       setAuthHint(false);
-      // Network ops: progress bar only (no toast spam). Local ops: short toast.
+      // Network ops: progress bar only (no toast spam). Local ops: short toast + soft bar.
       if (network) {
         setNotice(null);
         syncProgressActive.current = true;
@@ -109,8 +115,12 @@ export function useRepoActions(opts: {
         });
       } else {
         setNotice(label ?? "正在执行…");
-        syncProgressActive.current = false;
-        setSyncProgress(null);
+        syncProgressActive.current = true;
+        setSyncProgress({
+          label: label ?? "执行中",
+          percent: 8,
+          detail: "进行中",
+        });
       }
       let timedOut = false;
       const watchdogMs = network ? NETWORK_WATCHDOG_MS : ACTION_WATCHDOG_MS;
@@ -118,7 +128,6 @@ export function useRepoActions(opts: {
         if (!busyRef.current) return;
         timedOut = true;
         busyRef.current = false;
-        setBusy(false);
         syncProgressActive.current = false;
         setSyncProgress(null);
         setNotice(null);
@@ -165,11 +174,9 @@ export function useRepoActions(opts: {
             /推送完成|已强制推送|已推送/.test(text);
           setNotice(text, stickyPush);
         }
-        if (network) {
-          setSyncProgress((prev) =>
-            prev ? { ...prev, percent: 100, detail: "完成" } : prev,
-          );
-        }
+        setSyncProgress((prev) =>
+          prev ? { ...prev, percent: 100, detail: "完成" } : prev,
+        );
         let coreForCache: RepoCore | null = null;
         try {
           const core = await api.getRepoCore(path);
@@ -177,7 +184,6 @@ export function useRepoActions(opts: {
           if (repoPathRef.current === path) applyCore(core);
         } finally {
           busyRef.current = false;
-          setBusy(false);
           syncProgressActive.current = false;
           setSyncProgress(null);
         }
@@ -209,7 +215,6 @@ export function useRepoActions(opts: {
           setError(null);
           setSyncDialog(kind);
           busyRef.current = false;
-          setBusy(false);
           syncProgressActive.current = false;
           setSyncProgress(null);
           try {
@@ -227,7 +232,6 @@ export function useRepoActions(opts: {
             /* keep original error */
           } finally {
             busyRef.current = false;
-            setBusy(false);
             syncProgressActive.current = false;
             setSyncProgress(null);
           }
@@ -253,7 +257,6 @@ export function useRepoActions(opts: {
       repoPath,
       repoPathRef,
       setAuthHint,
-      setBusy,
       setCommits,
       setError,
       setNotice,

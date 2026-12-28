@@ -28,6 +28,26 @@ import { PlatformToggle } from "./PlatformToggle";
 
 const META_TTL_MS = 60_000;
 
+type CollabListsCache = {
+  members?: Collaborator[];
+  prs?: PullRequestInfo[];
+  issues?: IssueInfo[];
+  labels?: LabelInfo[];
+  milestones?: MilestoneInfo[];
+  meta?: CollabRepoMeta;
+};
+
+/** Session cache so platform switch can paint instantly. */
+const collabListsCache = new Map<string, CollabListsCache>();
+
+function collabCacheKey(
+  platform: CollabPlatform,
+  owner: string,
+  repo: string,
+): string {
+  return `${platform}|${owner}|${repo}`.toLowerCase();
+}
+
 type Props = {
   platform: CollabPlatform;
   onPlatform: (p: CollabPlatform) => void;
@@ -191,6 +211,7 @@ export function CollabPane(props: Props) {
   const listsRef = useRef({ members, prs, issues });
   listsRef.current = { members, prs, issues };
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const listSourceKeyRef = useRef<string>("");
 
   useEffect(() => {
     if (props.initialTab) setTab(props.initialTab);
@@ -263,6 +284,39 @@ export function CollabPane(props: Props) {
     setIssueCreateAssignee("");
     setIssueCreatePriority("");
   }, [props.platform, owner, repo, tab]);
+
+  // Adjust lists during render when host/repo changes so the first paint
+  // already shows the new platform (cache hit) or empty+loading — not the old list.
+  const activeListKey =
+    owner && repo ? collabCacheKey(props.platform, owner, repo) : "";
+  if (listSourceKeyRef.current !== activeListKey) {
+    listSourceKeyRef.current = activeListKey;
+    const cached = activeListKey
+      ? collabListsCache.get(activeListKey)
+      : undefined;
+    setMembers(cached?.members ?? []);
+    setPrs(cached?.prs ?? []);
+    setIssues(cached?.issues ?? []);
+    setRepoLabels(cached?.labels ?? []);
+    setRepoMilestones(cached?.milestones ?? []);
+    setMeta(cached?.meta ?? null);
+    if (cached?.meta?.defaultBranch) setPrBase(cached.meta.defaultBranch);
+    setSelectedPr(null);
+    setSelectedIssue(null);
+    setComments([]);
+    const hasCachedTab =
+      tab === "members"
+        ? Boolean(cached?.members)
+        : tab === "prs"
+          ? Boolean(cached?.prs)
+          : Boolean(cached?.issues);
+    setLoading(Boolean(activeListKey) && !hasCachedTab);
+    listsRef.current = {
+      members: cached?.members ?? [],
+      prs: cached?.prs ?? [],
+      issues: cached?.issues ?? [],
+    };
+  }
 
   const filteredPrs = useMemo(() => {
     return prs.filter((pr) => {
@@ -387,14 +441,18 @@ export function CollabPane(props: Props) {
       props.onError(i18n(loc, "collab.needRepo"));
       return;
     }
-    const cacheKey = `${props.platform}|${owner}|${repo}`;
+    const cacheKey = collabCacheKey(props.platform, owner, repo);
+    const listCache = collabListsCache.get(cacheKey);
     const cached = metaCacheRef.current;
     const metaFresh =
-      cached &&
+      (listCache?.meta &&
+        // Prefer session list cache meta when present
+        listCache.meta) ||
+      (cached &&
       cached.key === cacheKey &&
       Date.now() - cached.at < META_TTL_MS
         ? cached.meta
-        : null;
+        : null);
 
     const lists = listsRef.current;
     const hasList =
@@ -403,6 +461,7 @@ export function CollabPane(props: Props) {
         : tab === "prs"
           ? lists.prs.length > 0
           : lists.issues.length > 0;
+    // Only block UI when we have nothing to show for this host yet.
     if (!hasList) setLoading(true);
     props.onError(null);
     try {
@@ -464,11 +523,22 @@ export function CollabPane(props: Props) {
       }
       if (memberList) setMembers(memberList);
 
+      const prevCache = collabListsCache.get(cacheKey) || {};
+      const nextCache: CollabListsCache = {
+        ...prevCache,
+        meta: m,
+      };
+
       if (tab === "members") {
-        setMembers(list as Collaborator[]);
+        const nextMembers = list as Collaborator[];
+        setMembers(nextMembers);
+        nextCache.members = nextMembers;
       } else if (tab === "prs") {
         const next = list as PullRequestInfo[];
         setPrs(next);
+        nextCache.prs = next;
+        nextCache.labels = labels;
+        nextCache.milestones = milestones;
         setSelectedPr((cur) => {
           if (!cur) return null;
           return next.find((p) => p.number === cur.number) ?? null;
@@ -483,11 +553,17 @@ export function CollabPane(props: Props) {
             return (b.updatedAt || "").localeCompare(a.updatedAt || "");
           });
         setIssues(next);
+        nextCache.issues = next;
+        nextCache.labels = labels;
+        nextCache.milestones = milestones;
+        if (memberList) nextCache.members = memberList;
         setSelectedIssue((cur) => {
           if (!cur) return null;
           return next.find((i) => i.number === cur.number) ?? null;
         });
       }
+      collabListsCache.set(cacheKey, nextCache);
+      metaCacheRef.current = { key: cacheKey, meta: m, at: Date.now() };
     } catch (e) {
       props.onError(failureLine(e));
     } finally {

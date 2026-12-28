@@ -922,11 +922,19 @@ Function Skip
  Abort
 FunctionEnd
 
+; Skip wizard pages for /P (passive) AND /S (silent). Tauri only checked PassiveMode before,
+; so /S alone could still show license / directory pages during in-app updates.
 Function SkipIfPassive
- ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
+ ${If} $PassiveMode = 1
+ ${OrIf} ${Silent}
+  Abort
+ ${EndIf}
 FunctionEnd
 Function un.SkipIfPassive
- ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
+ ${If} $PassiveMode = 1
+ ${OrIf} ${Silent}
+  Abort
+ ${EndIf}
 FunctionEnd
 
 Function CreateOrUpdateStartMenuShortcut

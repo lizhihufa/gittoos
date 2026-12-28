@@ -28,6 +28,7 @@ type Props = {
   updateProgress: { percent: number; label: string } | null;
   checkForUpdate: (quiet?: boolean) => unknown;
   downloadAndInstallUpdate: () => void | Promise<void>;
+  onViewChangelog?: () => void;
   onDeleteData?: () => void | Promise<void>;
 };
 
@@ -506,6 +507,7 @@ export function SettingsAboutPage({
   busy,
   checkForUpdate,
   downloadAndInstallUpdate,
+  onViewChangelog,
   setNotice,
 }: Pick<
   Props,
@@ -519,12 +521,12 @@ export function SettingsAboutPage({
   | "busy"
   | "checkForUpdate"
   | "downloadAndInstallUpdate"
+  | "onViewChangelog"
   | "setNotice"
 >) {
   const hasUpdate = Boolean(updateInfo?.updateAvailable);
-  const channel = updateInfo?.channel || "installer";
-  const isWebUpdate = channel === "web";
-  const isDeltaUpdate = channel === "delta";
+  const isWebUpdate = false;
+  const isDeltaUpdate = false;
   const [hotweb, setHotweb] = useState<HotwebStatus | null>(null);
 
   useEffect(() => {
@@ -623,6 +625,15 @@ export function SettingsAboutPage({
           >
             {i18n(locale, "about.checkUpdate")}
           </button>
+          {!hasUpdate && onViewChangelog && (
+            <button
+              type="button"
+              disabled={updateBusy || busy}
+              onClick={() => onViewChangelog()}
+            >
+              {i18n(locale, "about.viewChangelog")}
+            </button>
+          )}
           {hasUpdate && (
             <button
               type="button"

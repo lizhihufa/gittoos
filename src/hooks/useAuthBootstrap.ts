@@ -14,6 +14,7 @@ import type {
   GitInfo,
   UpdateInfo,
 } from "../types";
+import { saveReleaseNotes } from "../updateChangelog";
 
 type ProviderDraft = {
   token: string;
@@ -111,6 +112,7 @@ export function useAuthBootstrap(opts: {
           UPDATE_REPO_NAME,
         );
         setUpdateInfo(info);
+        saveReleaseNotes(info);
         if (!silent) {
           setNotice(
             info.updateAvailable

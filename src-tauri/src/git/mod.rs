@@ -505,7 +505,6 @@ pub fn checkout_commit(
 }
 
 pub fn add_to_gitignore(git: &GitBinary, repo: &Path, paths: &[String]) -> Result<String, GitError> {
-    let _ = git;
     let mut entries: Vec<String> = Vec::new();
     for raw in paths {
         let p = raw.trim().replace('\\', "/");
@@ -538,21 +537,47 @@ pub fn add_to_gitignore(git: &GitBinary, repo: &Path, paths: &[String]) -> Resul
         block.push('\n');
         added.push(entry.clone());
     }
-    if added.is_empty() {
-        return Ok("所选路径已在 .gitignore 中".to_string());
-    }
-    let mut out = existing;
-    if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
-    }
-    out.push_str(&block);
-    std::fs::write(&ignore_path, out).map_err(|e| {
-        GitError::Io {
+    if !added.is_empty() {
+        let mut out = existing;
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&block);
+        std::fs::write(&ignore_path, out).map_err(|e| GitError::Io {
             path: ignore_path.display().to_string(),
             message: e.to_string(),
+        })?;
+    }
+
+    // If paths are already tracked, stop tracking them (keep working tree files).
+    let mut untracked = Vec::new();
+    for entry in &entries {
+        let check = run_git(git, repo, &["ls-files", "--error-unmatch", "--", entry]);
+        if check.is_err() {
+            continue;
         }
-    })?;
-    Ok(format!("已写入 .gitignore：{}", added.join("、")))
+        match run_git(git, repo, &["rm", "-r", "--cached", "--", entry]) {
+            Ok(_) => untracked.push(entry.clone()),
+            Err(_) => {
+                // Non-fatal: ignore write still applies for future.
+            }
+        }
+    }
+
+    if added.is_empty() && untracked.is_empty() {
+        return Ok("所选路径已在 .gitignore 中，且未再跟踪".to_string());
+    }
+    let mut parts = Vec::new();
+    if !added.is_empty() {
+        parts.push(format!("已写入 .gitignore：{}", added.join("、")));
+    }
+    if !untracked.is_empty() {
+        parts.push(format!(
+            "已取消跟踪（文件仍保留）：{}",
+            untracked.join("、")
+        ));
+    }
+    Ok(parts.join("；"))
 }
 
 pub fn list_file_commits(

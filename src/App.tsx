@@ -17,6 +17,7 @@ import { ChangeList } from "./components/ChangeList";
 import {
   CheckoutCommitDialog,
   CloneDialog,
+  GitignorePane,
   LargeCommitDialog,
   PublishRemotesDialog,
   RenameBranchDialog,
@@ -26,6 +27,7 @@ import {
 } from "./components/AppDialogs";
 import { FloatingToasts } from "./components/FloatingToasts";
 import { HelpModal } from "./components/HelpModal";
+import { UpdateChangelogPanel } from "./components/UpdateChangelogPanel";
 import { RepoTabs } from "./components/RepoTabs";
 import { SidebarSection } from "./components/SidebarSection";
 import {
@@ -108,6 +110,13 @@ import {
   UPDATE_REPO_OWNER,
   useAuthBootstrap,
 } from "./hooks/useAuthBootstrap";
+import {
+  consumePendingChangelog,
+  markPendingChangelog,
+  resolveChangelogNotes,
+  saveReleaseNotes,
+  type ReleaseNotes,
+} from "./updateChangelog";
 import { useRepoActions } from "./hooks/useRepoActions";
 import {
   featurePermLabel,
@@ -289,6 +298,8 @@ export default function App() {
     label: string;
   } | null>(null);
   const [dismissedUpdateTag, setDismissedUpdateTag] = useState<string | null>(null);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const [changelogNotes, setChangelogNotes] = useState<ReleaseNotes | null>(null);
   const [boot, setBoot] = useState<BootState | null>(null);
   const [entering, setEntering] = useState(false);
   const [syncDialog, setSyncDialog] = useState<SyncConflictKind | null>(null);
@@ -354,6 +365,7 @@ export default function App() {
     files: LargeFileInfo[];
     exclude: Record<string, boolean>;
   } | null>(null);
+  const [gitignoreEditor, setGitignoreEditor] = useState<string | null>(null);
   const [authTab, setAuthTab] = useState<AuthProvider>("github");
   const [drafts, setDrafts] = useState<Record<AuthProvider, ProviderDraft>>({
     github: {
@@ -488,6 +500,21 @@ export default function App() {
     setAddingAccount,
   });
 
+  // After silent update relaunch: show 更新公告.md (bundled) top-left once.
+  useEffect(() => {
+    if (!appVersion || appVersion === "…") return;
+    if (!consumePendingChangelog()) return;
+    let cancelled = false;
+    void resolveChangelogNotes({ version: appVersion }).then((notes) => {
+      if (cancelled || !notes) return;
+      setChangelogNotes(notes);
+      setChangelogOpen(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [appVersion]);
+
   // Hosts auto: refresh GitHub IPs on launch when previously enabled.
   useEffect(() => {
     if (!prefs.hostsAuto) return;
@@ -522,20 +549,34 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount if auto
   }, []);
 
+  function openChangelog(notes?: ReleaseNotes | null) {
+    void (async () => {
+      const next =
+        notes ||
+        (await resolveChangelogNotes({
+          version: appVersion === "…" ? "" : appVersion,
+          updateInfo,
+        }));
+      if (!next) {
+        setNotice(
+          (prefs.locale || "zh-CN").startsWith("zh")
+            ? "暂无更新公告内容（请编辑根目录 更新公告.md 后重新打包）"
+            : "No release notes (edit 更新公告.md at project root, then rebuild)",
+        );
+        return;
+      }
+      setChangelogNotes(next);
+      setChangelogOpen(true);
+    })();
+  }
+
   async function downloadAndInstallUpdate() {
     if (!updateInfo?.updateAvailable) return;
-    const channel = updateInfo.channel || "installer";
-    const isWeb = channel === "web";
-    const isDelta = channel === "delta";
     const ok = await confirmAction(
-      isWeb
-        ? `将下载前端热更新 v${updateInfo.latestVersion}（无需重装），应用后立即生效。是否继续？`
-        : isDelta
-          ? `将下载差分包重建 v${updateInfo.latestVersion} 安装包（失败自动改下全量），然后静默安装。是否继续？`
-          : `将下载 v${updateInfo.latestVersion} 并静默安装，完成后自动重新打开青枝。是否继续？`,
+      `将下载 v${updateInfo.latestVersion} 并静默安装，完成后自动重新打开青枝。是否继续？`,
       {
-        title: isWeb ? "前端热更新" : isDelta ? "差分更新" : "安装更新",
-        confirmLabel: isWeb ? "下载并应用" : isDelta ? "差分安装" : "下载并安装",
+        title: "安装更新",
+        confirmLabel: "下载并安装",
       },
     );
     if (!ok) return;
@@ -544,38 +585,12 @@ export default function App() {
     setError(null);
     setNotice(`正在下载 v${updateInfo.latestVersion}…`);
     try {
-      if (isWeb) {
-        await api.applyWebUpdate({
-          assetUrl: updateInfo.assetUrl,
-          assetName: updateInfo.assetName,
-          sha256: updateInfo.sha256 || "",
-          version: updateInfo.latestVersion,
-          minNativeVersion: updateInfo.minNativeVersion || updateInfo.currentVersion,
-        });
-        setNotice(`前端已更新至 v${updateInfo.latestVersion}，正在刷新…`);
-        setUpdateInfo({ ...updateInfo, updateAvailable: false });
-        window.setTimeout(() => window.location.reload(), 400);
-        return;
-      }
-      let path: string;
-      if (isDelta) {
-        path = await api.applyDeltaUpdate({
-          patchUrl: updateInfo.assetUrl,
-          patchName: updateInfo.assetName,
-          patchSha256: updateInfo.sha256 || "",
-          fromVersion: updateInfo.fromVersion || updateInfo.currentVersion,
-          toVersion: updateInfo.latestVersion,
-          baseSha256: updateInfo.baseSha256 || "",
-          resultSha256: updateInfo.resultSha256 || "",
-          fallbackUrl: updateInfo.fallbackAssetUrl || "",
-          fallbackName: updateInfo.fallbackAssetName || "",
-        });
-      } else {
-        path = await api.downloadAppUpdate(
-          updateInfo.assetUrl,
-          updateInfo.assetName,
-        );
-      }
+      saveReleaseNotes(updateInfo);
+      markPendingChangelog();
+      const path = await api.downloadAppUpdate(
+        updateInfo.assetUrl,
+        updateInfo.assetName,
+      );
       setNotice("下载完成，正在静默安装…");
       await api.launchAppInstaller(path, true, updateInfo.latestVersion);
     } catch (e) {
@@ -587,16 +602,12 @@ export default function App() {
     }
   }
 
-  function updateChannelLabel(channel?: string) {
-    if (channel === "web") return "前端热更新";
-    if (channel === "delta") return "差分更新";
-    return "完整安装";
+  function updateChannelLabel(_channel?: string) {
+    return "安装包更新";
   }
 
-  function updateActionLabel(channel?: string, busy = false) {
+  function updateActionLabel(_channel?: string, busy = false) {
     if (busy) return "下载中…";
-    if (channel === "web") return "应用热更新";
-    if (channel === "delta") return "差分安装";
     return "下载并安装";
   }
 
@@ -714,9 +725,19 @@ export default function App() {
   const refresh = useCallback(
     async (path: string, opts?: { background?: boolean }) => {
       const background = opts?.background === true;
+      // Soft lock: serialize with git writes via busyRef, but do not grey out the UI.
       if (!background) {
+        if (busyRef.current) {
+          setNotice("当前有操作进行中，刷新将在其完成后自动同步");
+          return;
+        }
         busyRef.current = true;
-    setBusy(true);
+        syncProgressActive.current = true;
+        setSyncProgress({
+          label: "刷新中",
+          percent: 12,
+          detail: "读取仓库状态",
+        });
       }
     setError(null);
     try {
@@ -725,8 +746,11 @@ export default function App() {
           applyCore(core);
         }
         if (!background) {
-          busyRef.current = false;
-          setBusy(false);
+          setSyncProgress({
+            label: "刷新中",
+            percent: 55,
+            detail: "加载历史与标签",
+          });
         }
         try {
           const extras = await api.getRepoExtras(path);
@@ -742,11 +766,23 @@ export default function App() {
             if (!background) setError(failureLine(e));
           }
         }
+        if (!background) {
+          setSyncProgress({
+            label: "刷新中",
+            percent: 100,
+            detail: "完成",
+          });
+          busyRef.current = false;
+          syncProgressActive.current = false;
+          setSyncProgress(null);
+          setNotice("刷新完成");
+        }
       } catch (e) {
         if (!background) {
       setError(failureLine(e));
           busyRef.current = false;
-      setBusy(false);
+          syncProgressActive.current = false;
+          setSyncProgress(null);
         }
         throw e;
       }
@@ -2208,7 +2244,11 @@ export default function App() {
   }
 
   async function requestCommit(mode: "commit" | "amend") {
-    if (!repoPath || busyRef.current) return;
+    if (!repoPath) return;
+    if (busyRef.current) {
+      setNotice("当前有操作进行中，请稍候再试（顶部进度条表示进行状态）");
+      return;
+    }
     if (!identitySaved) {
       openSettings("identity");
       return;
@@ -2220,9 +2260,8 @@ export default function App() {
 
     setError(null);
     setNotice(null);
-    // Show the always-on slim progress bar while scanning staged blobs.
+    // Soft lock + slim progress bar while scanning staged blobs (UI stays clickable).
     busyRef.current = true;
-    setBusy(true);
     setSyncProgress({
       label: "检查大文件",
       percent: 12,
@@ -2243,20 +2282,17 @@ export default function App() {
         for (const f of files) exclude[f.path] = true;
         setLargeCommit({ mode, message: msg, files, exclude });
         busyRef.current = false;
-        setBusy(false);
         setSyncProgress(null);
         return;
       }
     } catch (e) {
       busyRef.current = false;
-      setBusy(false);
       setSyncProgress(null);
       setError(failureLine(e));
       return;
     }
 
     busyRef.current = false;
-    setBusy(false);
     setSyncProgress(null);
     void runAction(
       async () => {
@@ -2346,18 +2382,26 @@ export default function App() {
   }
 
   const floatingToasts = (
-    <FloatingToasts
-      notice={notice}
-      noticeSticky={noticeSticky}
-      error={error}
-      authHint={authHint}
-      onDismissNotice={() => setNotice(null)}
-      onDismissError={() => {
-    setError(null);
-        setAuthHint(null);
-      }}
-      onOpenAuth={openSettingsAuth}
-    />
+    <>
+      <UpdateChangelogPanel
+        open={changelogOpen}
+        notes={changelogNotes}
+        locale={prefs.locale || "zh-CN"}
+        onClose={() => setChangelogOpen(false)}
+      />
+      <FloatingToasts
+        notice={notice}
+        noticeSticky={noticeSticky}
+        error={error}
+        authHint={authHint}
+        onDismissNotice={() => setNotice(null)}
+        onDismissError={() => {
+          setError(null);
+          setAuthHint(null);
+        }}
+        onOpenAuth={openSettingsAuth}
+      />
+    </>
   );
 
   if (!repoPath) {
@@ -3058,6 +3102,7 @@ export default function App() {
                   busy={busy}
                   checkForUpdate={checkForUpdate}
                   downloadAndInstallUpdate={downloadAndInstallUpdate}
+                  onViewChangelog={() => openChangelog()}
                   setNotice={setNotice}
                 />
               )}
@@ -4119,6 +4164,27 @@ export default function App() {
                     : ""}
                 </button>
               ))}
+              <button
+                type="button"
+                disabled={busy}
+                title="编辑仓库 .gitignore"
+                onClick={() => {
+                  if (!repoPath) return;
+                  void (async () => {
+                    try {
+                      const text = await api.readRepoFile(
+                        repoPath,
+                        ".gitignore",
+                      );
+                      setGitignoreEditor(text);
+                    } catch {
+                      setGitignoreEditor("");
+                    }
+                  })();
+                }}
+              >
+                忽略规则
+              </button>
             </div>
           </div>
           <div className="sidebar-scroll">
@@ -4132,6 +4198,12 @@ export default function App() {
             busy={busy}
             onSelect={(path) => setSelected({ path, staged: true })}
             onUnstage={(paths) => runAction(() => api.unstageFiles(repoPath, paths))}
+            onIgnore={(paths) =>
+              void runAction(
+                () => api.addGitignore(repoPath, paths),
+                "正在忽略并取消跟踪…",
+              )
+            }
             onFileHistory={(path) => void loadFileHistory(path)}
           />
           <ChangeList
@@ -4151,7 +4223,7 @@ export default function App() {
             onIgnore={(paths) =>
               void runAction(
                 () => api.addGitignore(repoPath, paths),
-                "正在写入 .gitignore…",
+                "正在忽略并取消跟踪…",
               )
             }
             onFileHistory={(path) => void loadFileHistory(path)}
@@ -4606,9 +4678,28 @@ export default function App() {
           </div>
         </aside>
 
+        {gitignoreEditor !== null && repoPath ? (
+          <GitignorePane
+            value={gitignoreEditor}
+            busy={busy}
+            onChange={setGitignoreEditor}
+            onClose={() => setGitignoreEditor(null)}
+            onSave={() => {
+              const content = gitignoreEditor;
+              void runAction(async () => {
+                await api.writeRepoFile(repoPath, ".gitignore", content);
+                setGitignoreEditor(null);
+                return "已保存 .gitignore";
+              }, "正在保存忽略规则…");
+            }}
+          />
+        ) : (
         <ExtraPane
           pane={pane}
-          onPane={setPane}
+          onPane={(next) => {
+            setGitignoreEditor(null);
+            setPane(next);
+          }}
           extraPaneOrder={prefs.extraPaneOrder}
           extraPaneEnabled={prefs.extraPaneEnabled}
           overviewStatus={status}
@@ -4942,7 +5033,10 @@ export default function App() {
           updateProgress={updateProgress}
           releaseProgress={releaseProgress}
           onRunCommand={(line) => {
-            if (busyRef.current) return;
+            if (busyRef.current) {
+              setNotice("当前有操作进行中，请稍候再试");
+              return;
+            }
             if (!ensureFeature("terminal")) return;
             void (async () => {
               const ok = await confirmAction(
@@ -4952,7 +5046,6 @@ export default function App() {
               if (!ok) return;
             setTerminal((prev) => `${prev}$ ${line}\n`);
             busyRef.current = true;
-            setBusy(true);
             setNotice("正在执行命令…");
             setError(null);
             void api
@@ -4962,7 +5055,8 @@ export default function App() {
                   setTerminal((prev) => `${prev}${output.trimEnd()}\n`);
                 }
                 setNotice("命令已执行");
-                await refresh(repoPath);
+                busyRef.current = false;
+                await refresh(repoPath, { background: true });
               })
               .catch((e) => {
                 const message = String(e);
@@ -4970,12 +5064,12 @@ export default function App() {
                 setNotice(null);
                 setError(failureLine(e));
                 busyRef.current = false;
-                setBusy(false);
               });
             })();
           }}
-          busy={busy}
+          busy={false}
         />
+        )}
       </div>
     </div>
     </>

@@ -93,12 +93,34 @@ function buildDownloadTable(
   return `${head}\n| Windows x64 |  | [${blankLabels.download}](https://) |\n| Linux amd64 |  | [${blankLabels.download}](https://) |\n`;
 }
 
+/** Session cache: first load per platform+repo; refresh only on force or after publish. */
+const releaseListCache = new Map<string, ReleaseItem[]>();
+
+function releaseCacheKey(
+  platform: ReleasePlatform,
+  owner: string,
+  repo: string,
+): string {
+  return `${platform}:${owner.trim()}/${repo.trim()}`.toLowerCase();
+}
+
 export function ReleaseManager(props: Props) {
   const loc = props.locale || "zh-CN";
-  const [items, setItems] = useState<ReleaseItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [listReady, setListReady] = useState(false);
-  const [loadPct, setLoadPct] = useState(8);
+  const isGitee = props.platform === "gitee";
+  const owner = isGitee ? props.giteeOwner : props.owner;
+  const repo = isGitee ? props.giteeRepo : props.repo;
+  const loggedIn = isGitee ? props.giteeLoggedIn : props.githubLoggedIn;
+  const hostLabel = isGitee ? "Gitee" : "GitHub";
+  const featureAllowed = props.featureAllowed !== false;
+  const bootCache =
+    owner.trim() && repo.trim()
+      ? releaseListCache.get(releaseCacheKey(props.platform, owner, repo))
+      : undefined;
+
+  const [items, setItems] = useState<ReleaseItem[]>(() => bootCache ?? []);
+  const [loading, setLoading] = useState(() => !bootCache);
+  const [listReady, setListReady] = useState(() => Boolean(bootCache));
+  const [loadPct, setLoadPct] = useState(() => (bootCache ? 100 : 8));
   const [filePath, setFilePath] = useState("");
   const [tag, setTag] = useState("");
   const [tagTouched, setTagTouched] = useState(false);
@@ -110,13 +132,6 @@ export function ReleaseManager(props: Props) {
   const [activeReleaseId, setActiveReleaseId] = useState<number | null>(null);
   /** Tag whose notes body was last seeded into the editor. */
   const notesSeededForTag = useRef<string | null>(null);
-
-  const isGitee = props.platform === "gitee";
-  const owner = isGitee ? props.giteeOwner : props.owner;
-  const repo = isGitee ? props.giteeRepo : props.repo;
-  const loggedIn = isGitee ? props.giteeLoggedIn : props.githubLoggedIn;
-  const hostLabel = isGitee ? "Gitee" : "GitHub";
-  const featureAllowed = props.featureAllowed !== false;
 
   const showLoadOverlay =
     loading ||
@@ -175,10 +190,19 @@ export function ReleaseManager(props: Props) {
     setShowNotes(false);
     notesSeededForTag.current = null;
     setActiveReleaseId(null);
-    setListReady(false);
-    setLoading(true);
-    setLoadPct(8);
-    setItems([]);
+    const key = releaseCacheKey(props.platform, owner, repo);
+    const cached = owner.trim() && repo.trim() ? releaseListCache.get(key) : undefined;
+    if (cached) {
+      setItems(cached);
+      setListReady(true);
+      setLoading(false);
+      setLoadPct(100);
+    } else {
+      setItems([]);
+      setListReady(false);
+      setLoading(true);
+      setLoadPct(8);
+    }
   }, [owner, repo, props.platform]);
 
   // Smooth progress while the list is fetching (API has no byte-level progress).
@@ -228,7 +252,7 @@ export function ReleaseManager(props: Props) {
   }, [items, tag, props.defaultTag, titleTouched, title]);
 
   const refresh = useCallback(
-    async (opts?: { promptLogin?: boolean }) => {
+    async (opts?: { promptLogin?: boolean; force?: boolean }) => {
       if (!owner.trim() || !repo.trim()) {
         setItems([]);
         setLoading(false);
@@ -254,6 +278,17 @@ export function ReleaseManager(props: Props) {
         }
         return;
       }
+      const key = releaseCacheKey(props.platform, owner, repo);
+      if (!opts?.force) {
+        const cached = releaseListCache.get(key);
+        if (cached) {
+          setItems(cached);
+          setLoading(false);
+          setListReady(true);
+          setLoadPct(100);
+          return;
+        }
+      }
       setLoading(true);
       setLoadPct((p) => (p < 12 ? 12 : Math.min(p, 40)));
       onError(null);
@@ -261,6 +296,7 @@ export function ReleaseManager(props: Props) {
         const list = isGitee
           ? await api.listGiteeReleases(owner, repo, 20)
           : await api.listGithubReleases(owner, repo, 20);
+        releaseListCache.set(key, list);
         setItems(list);
         setLoadPct(100);
       } catch (e) {
@@ -277,12 +313,14 @@ export function ReleaseManager(props: Props) {
       loggedIn,
       featureAllowed,
       onError,
+      props.platform,
       props.onOpenAuth,
       props.onFeatureDenied,
     ],
   );
 
   useEffect(() => {
+    // Soft load: network only when this platform+repo has no session cache yet.
     void refresh();
   }, [refresh]);
 
@@ -384,7 +422,7 @@ export function ReleaseManager(props: Props) {
         `${i18n(loc, "release.uploaded")} ${result.assetName} → ${result.tagName}`,
       );
       setFilePath("");
-      await refresh();
+      await refresh({ force: true });
     } catch (e) {
       props.onNotice(null);
       props.onError(failureLine(e));
@@ -495,7 +533,7 @@ export function ReleaseManager(props: Props) {
         `${result.created ? i18n(loc, "release.notesCreated") : i18n(loc, "release.notesSaved")} → ${result.tagName}`,
       );
       setShowNotes(true);
-      await refresh();
+      await refresh({ force: true });
     } catch (e) {
       props.onNotice(null);
       props.onError(releaseApiError(e));
@@ -527,7 +565,7 @@ export function ReleaseManager(props: Props) {
         await api.deleteGithubReleaseAsset(assetId, owner, repo);
       }
       props.onNotice(`${i18n(loc, "release.deletedAsset")} ${name}`);
-      await refresh();
+      await refresh({ force: true });
     } catch (e) {
       props.onError(failureLine(e));
     } finally {
@@ -572,7 +610,7 @@ export function ReleaseManager(props: Props) {
         setShowNotes(false);
       }
       props.onNotice(`${i18n(loc, "release.deletedRelease")} ${release.tagName}`);
-      await refresh();
+      await refresh({ force: true });
     } catch (e) {
       props.onError(releaseApiError(e));
     } finally {
@@ -677,7 +715,7 @@ export function ReleaseManager(props: Props) {
             type="button"
             className="pane-btn pane-btn--ghost"
             disabled={props.busy || loading || !hasTarget}
-            onClick={() => void refresh({ promptLogin: true })}
+            onClick={() => void refresh({ promptLogin: true, force: true })}
           >
             {loading ? i18n(loc, "release.refreshing") : i18n(loc, "release.refresh")}
           </button>

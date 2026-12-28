@@ -3,13 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { Worker } from "node:worker_threads";
 import { authStatusPublic } from "./github-auth.mjs";
+import { giteeAuthStatusPublic } from "./gitee-auth.mjs";
 import {
   DEFAULT_OWNER,
   DEFAULT_REPO,
   normalizeTag,
   uploadReleaseAssets,
 } from "./github-upload.mjs";
+import { uploadGiteeReleaseAssets } from "./gitee-upload.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -56,6 +59,31 @@ const NODE_MODULES = path.join(ROOT, "node_modules");
 const WEB_OUT_DIR = path.join(ROOT, "release", "web");
 const DELTA_OUT_DIR = path.join(ROOT, "release", "delta");
 const HISTORY_DIR = path.join(ROOT, "历史版本");
+/** Authoring source for release notes / in-app 更新公告 (synced into public/ on build). */
+const CHANGELOG_MD = path.join(ROOT, "更新公告.md");
+const CHANGELOG_PUBLIC = path.join(ROOT, "public", "更新公告.md");
+
+function readChangelogNotes() {
+  try {
+    if (!fs.existsSync(CHANGELOG_MD)) return "";
+    return fs.readFileSync(CHANGELOG_MD, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+/** Keep packaged frontend copy in sync with root 更新公告.md. */
+function syncChangelogToPublic() {
+  try {
+    if (!fs.existsSync(CHANGELOG_MD)) return false;
+    fs.mkdirSync(path.dirname(CHANGELOG_PUBLIC), { recursive: true });
+    fs.copyFileSync(CHANGELOG_MD, CHANGELOG_PUBLIC);
+    return true;
+  } catch (e) {
+    console.warn("[packager] sync 更新公告.md failed:", e.message || e);
+    return false;
+  }
+}
 
 function dirSizeBytes(dir) {
   if (!fs.existsSync(dir)) return 0;
@@ -89,7 +117,23 @@ function formatBytes(n) {
   return `${(n / 1024 ** 3).toFixed(2)} GB`;
 }
 
-function diskUsage() {
+/** Avoid blocking /api/version: target/ can have tens of thousands of files. */
+let diskCache = { at: 0, value: null, scanning: false };
+const DISK_TTL_MS = 30_000;
+
+function emptyDiskPending() {
+  return {
+    target: 0,
+    dist: 0,
+    total: 0,
+    targetLabel: "…",
+    distLabel: "…",
+    totalLabel: "计算中…",
+    pending: true,
+  };
+}
+
+function computeDiskUsageSync() {
   const target = dirSizeBytes(TARGET_DIR);
   const dist = dirSizeBytes(DIST_DIR);
   return {
@@ -99,7 +143,177 @@ function diskUsage() {
     targetLabel: formatBytes(target),
     distLabel: formatBytes(dist),
     totalLabel: formatBytes(target + dist),
+    pending: false,
   };
+}
+
+function scheduleDiskScan(force = false) {
+  if (diskCache.scanning) return;
+  if (
+    !force &&
+    diskCache.value &&
+    Date.now() - diskCache.at < DISK_TTL_MS
+  ) {
+    return;
+  }
+  diskCache.scanning = true;
+  // Walk target/ on a worker so /api/version is never blocked by ~20k files.
+  const workerCode = `
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const { parentPort, workerData } = require("node:worker_threads");
+    function dirSizeBytes(dir) {
+      if (!fs.existsSync(dir)) return 0;
+      let total = 0;
+      const stack = [dir];
+      while (stack.length) {
+        const cur = stack.pop();
+        let entries;
+        try { entries = fs.readdirSync(cur, { withFileTypes: true }); }
+        catch { continue; }
+        for (const entry of entries) {
+          const full = path.join(cur, entry.name);
+          try {
+            if (entry.isDirectory()) stack.push(full);
+            else if (entry.isFile()) total += fs.statSync(full).size;
+          } catch { /* ignore */ }
+        }
+      }
+      return total;
+    }
+    function formatBytes(n) {
+      if (n < 1024) return n + " B";
+      if (n < 1024 ** 2) return (n / 1024).toFixed(1) + " KB";
+      if (n < 1024 ** 3) return (n / 1024 ** 2).toFixed(1) + " MB";
+      return (n / 1024 ** 3).toFixed(2) + " GB";
+    }
+    const target = dirSizeBytes(workerData.targetDir);
+    const dist = dirSizeBytes(workerData.distDir);
+    parentPort.postMessage({
+      target, dist, total: target + dist,
+      targetLabel: formatBytes(target),
+      distLabel: formatBytes(dist),
+      totalLabel: formatBytes(target + dist),
+      pending: false,
+    });
+  `;
+  try {
+    const worker = new Worker(workerCode, {
+      eval: true,
+      workerData: { targetDir: TARGET_DIR, distDir: DIST_DIR },
+    });
+    const finish = (value) => {
+      if (value) {
+        diskCache = { at: Date.now(), value, scanning: false };
+        broadcast("disk", value);
+      } else {
+        diskCache.scanning = false;
+      }
+    };
+    worker.on("message", (value) => finish(value));
+    worker.on("error", () => finish(null));
+    worker.on("exit", (code) => {
+      if (code !== 0 && diskCache.scanning) finish(null);
+    });
+  } catch {
+    // Fallback: yield once then sync (still better than request-path scan).
+    setImmediate(() => {
+      try {
+        const value = computeDiskUsageSync();
+        diskCache = { at: Date.now(), value, scanning: false };
+        broadcast("disk", value);
+      } catch {
+        diskCache.scanning = false;
+      }
+    });
+  }
+}
+
+/** Fast path for HTTP: return cache / pending, scan in background. */
+function diskUsage(opts = {}) {
+  const force = opts.force === true;
+  if (force) {
+    scheduleDiskScan(true);
+    return diskCache.value
+      ? { ...diskCache.value, pending: false, stale: true }
+      : emptyDiskPending();
+  }
+  if (diskCache.value && Date.now() - diskCache.at < DISK_TTL_MS) {
+    return { ...diskCache.value, pending: false, cached: true };
+  }
+  scheduleDiskScan(false);
+  return diskCache.value
+    ? { ...diskCache.value, pending: false, stale: true }
+    : emptyDiskPending();
+}
+
+/** Sync read after clean/build when we already paid the wait cost. */
+function diskUsageSync() {
+  const value = computeDiskUsageSync();
+  diskCache = { at: Date.now(), value, scanning: false };
+  return value;
+}
+
+let authCache = { at: 0, value: null, refreshing: false };
+const AUTH_TTL_MS = 45_000;
+
+function authPending() {
+  return {
+    ok: false,
+    login: "",
+    source: "",
+    dataDir: "",
+    message: "正在检测 GitHub 登录…",
+    pending: true,
+  };
+}
+
+function scheduleAuthRefresh(force = false) {
+  if (authCache.refreshing) return;
+  if (
+    !force &&
+    authCache.value &&
+    !authCache.value.pending &&
+    Date.now() - authCache.at < AUTH_TTL_MS
+  ) {
+    return;
+  }
+  authCache.refreshing = true;
+  setImmediate(() => {
+    try {
+      authCache = {
+        at: Date.now(),
+        value: authStatusPublic(),
+        refreshing: false,
+      };
+    } catch (e) {
+      authCache = {
+        at: Date.now(),
+        value: {
+          ok: false,
+          login: "",
+          source: "",
+          dataDir: "",
+          message: String(e.message || e),
+        },
+        refreshing: false,
+      };
+    }
+  });
+}
+
+/** Never block HTTP on WinCred / git credential (can take seconds). */
+function githubAuthCached(force = false) {
+  if (
+    !force &&
+    authCache.value &&
+    !authCache.value.pending &&
+    Date.now() - authCache.at < AUTH_TTL_MS
+  ) {
+    return authCache.value;
+  }
+  scheduleAuthRefresh(force);
+  return authCache.value || authPending();
 }
 
 function busy() {
@@ -109,8 +323,28 @@ function busy() {
   );
 }
 
+function formatDurationMs(ms) {
+  const n = Math.max(0, Math.round(Number(ms) || 0));
+  if (n < 1000) return `${n} 毫秒`;
+  const s = Math.floor(n / 1000);
+  if (s < 60) return `${s} 秒`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  if (m < 60) return r ? `${m} 分 ${r} 秒` : `${m} 分`;
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  return rm ? `${h} 小时 ${rm} 分` : `${h} 小时`;
+}
+
+function jobDurationMs(job) {
+  if (!job?.startedAt) return null;
+  const end = job.finishedAt || Date.now();
+  return Math.max(0, end - job.startedAt);
+}
+
 function publicJob(job) {
   if (!job) return null;
+  const durationMs = job.finishedAt ? jobDurationMs(job) : null;
   return {
     id: job.id,
     type: job.type,
@@ -119,7 +353,10 @@ function publicJob(job) {
     progress: job.progress,
     message: job.message,
     createdAt: job.createdAt,
+    startedAt: job.startedAt || null,
     finishedAt: job.finishedAt || null,
+    durationMs,
+    durationLabel: durationMs != null ? formatDurationMs(durationMs) : null,
     ok: job.status === "done",
     artifacts: job.artifacts || null,
     installer: job.installer || null,
@@ -237,6 +474,7 @@ async function pumpJobs() {
       activeJobId = nextId;
       currentEmitJobId = nextId;
       job.status = "running";
+      job.startedAt = Date.now();
       job.progress = 1;
       job.message = "开始执行…";
       broadcast("job", publicJob(job));
@@ -246,13 +484,19 @@ async function pumpJobs() {
         if (job.status === "running") {
           job.status = "done";
           job.progress = 100;
-          if (!job.message || job.message === "开始执行…") job.message = "完成";
           job.finishedAt = Date.now();
+          const dur = formatDurationMs(jobDurationMs(job));
+          if (!job.message || job.message === "开始执行…") {
+            job.message = `完成 · 用时 ${dur}`;
+          } else if (!/用时/.test(job.message)) {
+            job.message = `${job.message} · 用时 ${dur}`;
+          }
         }
       } catch (e) {
         job.status = "error";
-        job.message = String(e.message || e);
         job.finishedAt = Date.now();
+        const dur = formatDurationMs(jobDurationMs(job));
+        job.message = `${String(e.message || e)} · 用时 ${dur}`;
         emitLog(`# 失败：${job.message}\n`);
       }
       currentEmitJobId = null;
@@ -288,11 +532,8 @@ async function executeJob(job) {
       await startCleanAsync();
       break;
     case "pack-web":
-      await startPackWeb(job.payload.version, job.payload.minNativeVersion);
-      break;
     case "pack-delta":
-      await startPackDelta(job.payload);
-      break;
+      throw new Error("热更新 / 差分已停用，请打包安装包");
     case "upload":
       await startUploadRelease(job.payload);
       break;
@@ -370,15 +611,25 @@ function pickNewerVersion(...versions) {
   return best;
 }
 
-async function fetchLatestReleaseVersion(url) {
+async function fetchWithTimeout(url, ms = 5000) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ms);
   try {
-    const res = await fetch(url, {
+    return await fetch(url, {
       headers: {
         Accept: "application/json",
         "User-Agent": "qingzhi-packager",
       },
-      signal: AbortSignal.timeout(8000),
+      signal: ac.signal,
     });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchLatestReleaseVersion(url) {
+  try {
+    const res = await fetchWithTimeout(url, 5000);
     if (!res.ok) return { version: "", error: `HTTP ${res.status}` };
     const json = await res.json();
     const version = normalizeVersionTag(json.tag_name || json.name || "");
@@ -393,7 +644,15 @@ async function fetchLatestReleaseVersion(url) {
   }
 }
 
+const REMOTE_TTL_MS = 60_000;
+/** @type {{ at: number, value: any } | null} */
+let remoteCache = null;
+
 async function fetchRemoteVersions() {
+  const now = Date.now();
+  if (remoteCache && now - remoteCache.at < REMOTE_TTL_MS) {
+    return remoteCache.value;
+  }
   const [github, gitee] = await Promise.all([
     fetchLatestReleaseVersion(
       `https://api.github.com/repos/${UPDATE_OWNER}/${UPDATE_REPO}/releases/latest`,
@@ -403,13 +662,15 @@ async function fetchRemoteVersions() {
     ),
   ]);
   const preferred = pickNewerVersion(github.version, gitee.version);
-  return {
+  const value = {
     owner: UPDATE_OWNER,
     repo: UPDATE_REPO,
     github,
     gitee,
     preferred,
   };
+  remoteCache = { at: Date.now(), value };
+  return value;
 }
 
 function writeVersions(next) {
@@ -894,6 +1155,10 @@ async function startBuild(target, winVariantRaw) {
         ? "Linux"
         : winLabel;
 
+  if (syncChangelogToPublic()) {
+    emitLog("# 已同步根目录 更新公告.md → public/\n");
+  }
+
   emitStatus( {
     running: true,
     kind: "build",
@@ -1007,6 +1272,12 @@ async function startBuild(target, winVariantRaw) {
     artifacts[0] ||
     null;
 
+  const job = currentEmitJobId ? jobsById.get(currentEmitJobId) : null;
+  const dur =
+    job?.startedAt != null
+      ? formatDurationMs(Date.now() - job.startedAt)
+      : "";
+
   emitStatus( {
     running: false,
     kind: "build",
@@ -1014,12 +1285,17 @@ async function startBuild(target, winVariantRaw) {
     winVariant,
     progress: 100,
     ok: true,
-    message: `打包完成（${label}）`,
-    installer: installer ? { name: installer.name, path: installer.path } : null,
+    message: dur
+      ? `打包完成（${label}）· 用时 ${dur}`
+      : `打包完成（${label}）`,
+    installer: installer
+      ? { name: installer.name, path: installer.path, kind: installer.kind }
+      : null,
     artifacts: artifacts.map((a) => ({
       kind: a.kind,
       name: a.name,
       path: a.path,
+      label: packageLabel(a.kind),
     })),
     disk: diskUsage(),
   });
@@ -1096,151 +1372,224 @@ function listDirArtifacts(dir, pred) {
     .sort((a, b) => b.mtime - a.mtime);
 }
 
-/** Collect A/B/C artifacts ready to publish for a version. */
+function packageLabel(kind) {
+  if (kind === "windows-nsis-light") return "青枝便携版";
+  if (kind === "windows-nsis-full") return "青枝完整版";
+  if (kind === "linux-deb") return "青枝 Linux 版";
+  if (kind === "windows-nsis") return "青枝 Windows 安装包";
+  return "安装包";
+}
+
+function guessKindFromName(name) {
+  const n = String(name || "").toLowerCase();
+  if (n.endsWith(".deb")) return "linux-deb";
+  if (/-setup-light\.exe$/i.test(n)) return "windows-nsis-light";
+  if (/-setup-full\.exe$/i.test(n)) return "windows-nsis-full";
+  if (/-setup\.exe$/i.test(n)) return "windows-nsis";
+  return "installer";
+}
+
+/** Collect installer artifacts ready to publish for a version. */
 function collectPublishables(versionRaw) {
   const version = normalizeVersionTag(versionRaw || currentVersion());
-  /** @type {{ channel: string, kind: string, name: string, path: string, sizeLabel: string }[]} */
+  /** @type {{ label: string, kind: string, name: string, path: string, sizeLabel: string, version: string }[]} */
   const items = [];
 
-  // A — Windows setups matching version when possible
   if (fs.existsSync(NSIS_DIR)) {
     for (const f of listBundleFiles(NSIS_DIR, (n) =>
       /-setup(?:-(?:light|full))?\.exe$/i.test(n),
     )) {
-      if (version && !f.name.includes(version) && !/-setup-(light|full)\.exe$/i.test(f.name)) {
-        // still include recent tagged setups
-      }
-      const kind = isTaggedSetup(f.name, "light")
-        ? "windows-nsis-light"
-        : isTaggedSetup(f.name, "full")
-          ? "windows-nsis-full"
-          : "windows-nsis";
+      const kind = guessKindFromName(f.name);
       const prefer =
         !version ||
         f.name.includes(version) ||
-        f.name.toLowerCase().includes("qingzhi");
+        /青枝|qingzhi/i.test(f.name);
       if (!prefer && version) continue;
       items.push({
-        channel: "A",
+        label: packageLabel(kind),
         kind,
         name: f.name,
         path: f.path,
         sizeLabel: formatBytes(fs.statSync(f.path).size),
+        version,
       });
     }
   }
 
-  for (const a of listDirArtifacts(
-    WEB_OUT_DIR,
-    (f) =>
-      f.toLowerCase() === "qingzhi-web.json" ||
-      (f.toLowerCase().startsWith("qingzhi-web") &&
-        f.toLowerCase().endsWith(".zip")),
-  )) {
-    items.push({
-      channel: "C",
-      kind: a.name.toLowerCase().endsWith(".json") ? "web-manifest" : "web-zip",
-      name: a.name,
-      path: a.path,
-      sizeLabel: a.sizeLabel,
-    });
+  const debDir = path.join(ROOT, "src-tauri", "target", "release", "bundle", "deb");
+  if (fs.existsSync(debDir)) {
+    for (const f of listBundleFiles(debDir, (n) => n.toLowerCase().endsWith(".deb"))) {
+      const prefer =
+        !version ||
+        f.name.includes(version) ||
+        /qingzhi|青枝/i.test(f.name);
+      if (!prefer && version) continue;
+      items.push({
+        label: packageLabel("linux-deb"),
+        kind: "linux-deb",
+        name: f.name,
+        path: f.path,
+        sizeLabel: formatBytes(fs.statSync(f.path).size),
+        version,
+      });
+    }
   }
 
-  for (const a of listDirArtifacts(
-    DELTA_OUT_DIR,
-    (f) =>
-      f.toLowerCase() === "qingzhi-delta.json" ||
-      f.toLowerCase().endsWith(".qbsdiff"),
-  )) {
-    items.push({
-      channel: "B",
-      kind: a.name.toLowerCase().endsWith(".json")
-        ? "delta-manifest"
-        : "delta-patch",
-      name: a.name,
-      path: a.path,
-      sizeLabel: a.sizeLabel,
-    });
-  }
-
-  // Prefer version-matching A assets first; keep at most 2 A (light+full) for version
-  const aItems = items.filter((i) => i.channel === "A");
-  const others = items.filter((i) => i.channel !== "A");
-  let aPicked = aItems;
+  let picked = items;
   if (version) {
-    const matched = aItems.filter((i) => i.name.includes(version));
-    if (matched.length) aPicked = matched;
+    const matched = items.filter((i) => i.name.includes(version));
+    if (matched.length) picked = matched;
   }
-  // Deduplicate by name keeping newest path
   const seen = new Set();
   const out = [];
-  for (const it of [...aPicked, ...others]) {
+  for (const it of picked) {
     if (seen.has(it.name)) continue;
     seen.add(it.name);
     out.push(it);
   }
+  // Prefer light / full / linux order
+  const order = {
+    "windows-nsis-light": 0,
+    "windows-nsis-full": 1,
+    "windows-nsis": 2,
+    "linux-deb": 3,
+  };
+  out.sort(
+    (a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || a.name.localeCompare(b.name),
+  );
   return { version, owner: DEFAULT_OWNER, repo: DEFAULT_REPO, items: out };
 }
 
 async function startUploadRelease(body) {
-const version = normalizeVersionTag(body.version || currentVersion());
+  const version = normalizeVersionTag(body.version || currentVersion());
   const tag = normalizeTag(body.tag || `v${version}`);
   const files = Array.isArray(body.files)
     ? body.files.map((f) => String(f))
     : [];
   if (!files.length) throw new Error("请至少选择一个要上传的文件");
 
+  const platformsRaw = String(body.platforms || body.platform || "gitee")
+    .toLowerCase()
+    .split(/[,+\s]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const platforms = [...new Set(platformsRaw)].filter((plat) =>
+    ["gitee", "github", "both"].includes(plat),
+  );
+  /** @type {string[]} */
+  let targets = [];
+  if (
+    platforms.includes("both") ||
+    (platforms.includes("gitee") && platforms.includes("github"))
+  ) {
+    targets = ["gitee", "github"];
+  } else if (platforms.includes("github")) {
+    targets = ["github"];
+  } else {
+    targets = ["gitee"];
+  }
+
+  const title = String(body.title || "").trim() || tag;
+  const notes = String(body.notes || "").trim() || readChangelogNotes();
+  if (String(body.notes || "").trim()) {
+    try {
+      fs.writeFileSync(CHANGELOG_MD, `${String(body.notes).trim()}\n`, "utf8");
+      syncChangelogToPublic();
+      emitLog("# 已写回根目录 更新公告.md\n");
+    } catch (e) {
+      emitLog(`# 写回 更新公告.md 失败：${e.message || e}\n`);
+    }
+  }
+
   let progress = 2;
-  emitStatus( {
+  const urls = [];
+  const uploadedAll = [];
+
+  emitStatus({
     running: true,
     kind: "upload",
     progress,
-    message: `正在上传到 GitHub ${DEFAULT_OWNER}/${DEFAULT_REPO} ${tag}…`,
+    message: `正在上传 ${tag} → ${targets.join(" + ")}…`,
   });
-  emitLog(`\n# —— 上传 Release ${tag} → ${DEFAULT_OWNER}/${DEFAULT_REPO} ——\n`);
+  emitLog(
+    `\n# —— 上传 Release ${tag}（${title}）→ ${targets.join(" + ")} ——\n`,
+  );
 
   try {
-    const result = await uploadReleaseAssets({
-      tag,
-      title: body.title || tag,
-      notes: body.notes || "",
-      files,
-      owner: body.owner || DEFAULT_OWNER,
-      repo: body.repo || DEFAULT_REPO,
-      onLog: (line) => emitLog(`${line}\n`),
-      onProgress: (pct, message) => {
-        progress = Math.max(progress, pct);
-        emitStatus( {
+    for (let ti = 0; ti < targets.length; ti++) {
+      const platform = targets[ti];
+      const base = Math.round((ti / targets.length) * 90);
+      const span = Math.round(90 / targets.length);
+      const onProgress = (pct, message) => {
+        progress = Math.max(progress, base + Math.floor((pct / 100) * span));
+        emitStatus({
           running: true,
           kind: "upload",
           progress,
-          message,});
-      },
-    });
-    emitLog(`# 完成：${result.htmlUrl}\n# 已上传：${result.uploaded.join(", ")}\n`);
-    emitStatus( {
+          message: `[${platform}] ${message}`,
+        });
+      };
+      const onLog = (line) => emitLog(`[${platform}] ${line}\n`);
+
+      const result =
+        platform === "gitee"
+          ? await uploadGiteeReleaseAssets({
+              tag,
+              title,
+              notes,
+              files,
+              owner: body.owner || DEFAULT_OWNER,
+              repo: body.repo || DEFAULT_REPO,
+              onLog,
+              onProgress,
+            })
+          : await uploadReleaseAssets({
+              tag,
+              title,
+              notes,
+              files,
+              owner: body.owner || DEFAULT_OWNER,
+              repo: body.repo || DEFAULT_REPO,
+              onLog,
+              onProgress,
+            });
+
+      urls.push(result.htmlUrl);
+      uploadedAll.push(...result.uploaded.map((n) => `${platform}:${n}`));
+      emitLog(`# ${platform} 完成：${result.htmlUrl}\n`);
+    }
+
+    const job = currentEmitJobId ? jobsById.get(currentEmitJobId) : null;
+    const dur =
+      job?.startedAt != null
+        ? formatDurationMs(Date.now() - job.startedAt)
+        : "";
+    const msg = dur
+      ? `已上传到 ${urls.join(" · ")} · 用时 ${dur}`
+      : `已上传到 ${urls.join(" · ")}`;
+    emitStatus({
       running: false,
       kind: "upload",
       progress: 100,
       ok: true,
-      message: `已上传到 ${result.htmlUrl}`,
-      releaseUrl: result.htmlUrl,
-      artifacts: result.uploaded.map((name) => ({
-        kind: "github-asset",
+      message: msg,
+      releaseUrl: urls[0] || null,
+      artifacts: uploadedAll.map((name) => ({
+        kind: "release-asset",
         name,
-        path: result.htmlUrl,
+        path: urls[0] || "",
       })),
     });
   } catch (e) {
     emitLog(`# 上传失败：${e.message || e}\n`);
-    emitStatus( {
+    emitStatus({
       running: false,
       kind: "upload",
       progress,
       ok: false,
       message: String(e.message || e),
     });
-  } finally {  }
+  }
 }
 
 async function startPackWeb(versionRaw, minNativeRaw) {
@@ -1492,37 +1841,119 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "GET" && url.pathname === "/api/version") {
-    const current = currentVersion();
-    const remote = await fetchRemoteVersions();
-    // Propose bumps from the newer of local / remote, so chips stay sensible.
-    const bumpBase = pickNewerVersion(current, remote.preferred) || current;
-    sendJson(res, 200, {
-      current,
-      files: readVersions(),
-      propose: proposeNext(bumpBase),
-      remote,
-      building: busy(),
-      disk: diskUsage(),
-      targets: ["win", "linux", "both"],
-      winVariants: ["light", "full", "both"],
-      webview2Ready:
-        fs.existsSync(FILES.webview2) &&
-        fs.statSync(FILES.webview2).size >= WEBVIEW2_MIN_BYTES,
-      wslDistro: WSL_DISTRO,
-      nodeModulesPresent: fs.existsSync(NODE_MODULES),
-      setupCandidates: listSetupCandidates().slice(0, 40),
-      webOutDir: WEB_OUT_DIR,
-      deltaOutDir: DELTA_OUT_DIR,
-      github: authStatusPublic(),
-      updateRepo: { owner: DEFAULT_OWNER, repo: DEFAULT_REPO },
-      publishables: collectPublishables(current),
-      jobs: snapshotJobs(),
-    });
+    try {
+      const current = currentVersion();
+      // Disk walk of src-tauri/target can take tens of seconds — never await it here.
+      const disk = diskUsage();
+      // Don't stall version UI on slow GitHub/Gitee; fill remote in ≤1.2s or use cache/empty.
+      let remote =
+        remoteCache && Date.now() - remoteCache.at < REMOTE_TTL_MS
+          ? remoteCache.value
+          : null;
+      if (!remote) {
+        const emptyRemote = {
+          owner: UPDATE_OWNER,
+          repo: UPDATE_REPO,
+          github: { version: "" },
+          gitee: { version: "" },
+          preferred: "",
+        };
+        const pendingRemote = fetchRemoteVersions();
+        remote = await Promise.race([
+          pendingRemote,
+          new Promise((resolve) => setTimeout(() => resolve(emptyRemote), 1200)),
+        ]);
+        void pendingRemote;
+      }
+      // Propose bumps from the newer of local / remote, so chips stay sensible.
+      const bumpBase = pickNewerVersion(current, remote.preferred) || current;
+      sendJson(res, 200, {
+        current,
+        files: readVersions(),
+        propose: proposeNext(bumpBase),
+        remote,
+        building: busy(),
+        disk,
+        targets: ["win", "linux", "both"],
+        winVariants: ["light", "full", "both"],
+        webview2Ready:
+          fs.existsSync(FILES.webview2) &&
+          fs.statSync(FILES.webview2).size >= WEBVIEW2_MIN_BYTES,
+        wslDistro: WSL_DISTRO,
+        nodeModulesPresent: fs.existsSync(NODE_MODULES),
+        setupCandidates: listSetupCandidates().slice(0, 40),
+        webOutDir: WEB_OUT_DIR,
+        deltaOutDir: DELTA_OUT_DIR,
+        github: githubAuthCached(),
+        gitee: (() => {
+          try {
+            return giteeAuthStatusPublic();
+          } catch (e) {
+            return {
+              ok: false,
+              login: "",
+              source: "",
+              dataDir: "",
+              message: String(e.message || e),
+            };
+          }
+        })(),
+        updateRepo: { owner: DEFAULT_OWNER, repo: DEFAULT_REPO },
+        publishables: collectPublishables(current),
+        changelogNotes: readChangelogNotes(),
+        changelogPath: "更新公告.md",
+        jobs: snapshotJobs(),
+      });
+    } catch (e) {
+      sendJson(res, 500, {
+        ok: false,
+        error: String(e.message || e),
+        current: "",
+        files: {},
+        disk: emptyDiskPending(),
+        jobs: snapshotJobs(),
+      });
+    }
     return;
   }
 
   if (req.method === "GET" && url.pathname === "/api/github-auth") {
-    sendJson(res, 200, authStatusPublic());
+    sendJson(res, 200, githubAuthCached(true));
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/gitee-auth") {
+    try {
+      sendJson(res, 200, giteeAuthStatusPublic());
+    } catch (e) {
+      sendJson(res, 200, {
+        ok: false,
+        login: "",
+        source: "",
+        dataDir: "",
+        message: String(e.message || e),
+      });
+    }
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/upload-auth") {
+    let gitee;
+    try {
+      gitee = giteeAuthStatusPublic();
+    } catch (e) {
+      gitee = {
+        ok: false,
+        login: "",
+        source: "",
+        dataDir: "",
+        message: String(e.message || e),
+      };
+    }
+    sendJson(res, 200, {
+      github: githubAuthCached(true),
+      gitee,
+    });
     return;
   }
 
@@ -1532,13 +1963,14 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-    if (req.method === "POST" && url.pathname === "/api/upload-release") {
+  if (req.method === "POST" && url.pathname === "/api/upload-release") {
     try {
       const body = await readBody(req);
-      const files = Array.isArray(body.files) ? body.files : [];
+      const plat = String(body.platforms || body.platform || "gitee");
+      const tag = body.tag || body.version || "";
       const job = enqueueJob({
         type: "upload",
-        title: `上传 GitHub Release ${body.tag || body.version || ""}`.trim(),
+        title: `上传安装包 ${tag} → ${plat}`.trim(),
         payload: body,
       });
       sendJson(res, 200, { ok: true, job });
@@ -1597,7 +2029,7 @@ const server = http.createServer(async (req, res) => {
       const winVariant = normalizeWinVariant(body.winVariant || "both");
       const job = enqueueJob({
         type: "build",
-        title: `A 全量打包 (${target}/${winVariant})`,
+        title: `打包安装包 (${target}/${winVariant})`,
         payload: { target, winVariant },
       });
       sendJson(res, 200, {

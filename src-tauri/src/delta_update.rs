@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+/// Kept for tooling / future re-enable of channel B.
+#[allow(dead_code)]
 pub struct DeltaManifest {
     pub channel: String,
     pub from_version: String,

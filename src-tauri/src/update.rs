@@ -2,7 +2,6 @@
 use crate::git::{
     github_access_token, local_proxy, provider_access_token, set_app_handle, Provider,
 };
-use crate::process_win::hide_console;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -288,47 +287,40 @@ fn version_cmp(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     Some(a.cmp(&b))
 }
 
+fn is_setup_exe(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    (n.ends_with(".exe") && n.contains("setup")) || n.ends_with("-setup.exe")
+}
+
+fn is_setup_light(name: &str) -> bool {
+    name.to_ascii_lowercase().contains("-setup-light.exe")
+}
+
+fn is_setup_full(name: &str) -> bool {
+    name.to_ascii_lowercase().contains("-setup-full.exe")
+}
+
+/// Prefer light (no embedded WebView2) for updates — full offline WV2 is ~100MB+.
 fn pick_installer_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
+    let light = assets.iter().find(|a| is_setup_light(&a.name));
+    if light.is_some() {
+        return light;
+    }
+    let plain = assets.iter().find(|a| {
+        let n = a.name.to_ascii_lowercase();
+        is_setup_exe(&a.name) && !is_setup_light(&a.name) && !is_setup_full(&a.name) && !n.contains("webview")
+    });
+    if plain.is_some() {
+        return plain;
+    }
+    let full = assets.iter().find(|a| is_setup_full(&a.name));
+    if full.is_some() {
+        return full;
+    }
     assets.iter().find(|a| {
         let n = a.name.to_ascii_lowercase();
-        n.ends_with("-setup.exe") || (n.ends_with(".exe") && n.contains("setup"))
-    }).or_else(|| {
-        assets.iter().find(|a| {
-            let n = a.name.to_ascii_lowercase();
-            n.ends_with(".exe") && !n.contains("webview")
-        })
+        n.ends_with(".exe") && !n.contains("webview")
     })
-}
-
-fn pick_web_zip_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
-    assets.iter().find(|a| {
-        let n = a.name.to_ascii_lowercase();
-        (n.starts_with("qingzhi-web") || n.contains("-web-")) && n.ends_with(".zip")
-    })
-    .or_else(|| {
-        assets.iter().find(|a| {
-            let n = a.name.to_ascii_lowercase();
-            n.ends_with(".zip") && n.contains("web")
-        })
-    })
-}
-
-fn pick_web_manifest_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
-    assets.iter().find(|a| {
-        let n = a.name.to_ascii_lowercase();
-        n == "qingzhi-web.json" || n.ends_with("-web.json") || n == "qingzhi-web-manifest.json"
-    })
-}
-
-fn pick_delta_manifest_assets(assets: &[GhAsset]) -> Vec<&GhAsset> {
-    assets
-        .iter()
-        .filter(|a| {
-            let n = a.name.to_ascii_lowercase();
-            n == "qingzhi-delta.json"
-                || (n.starts_with("qingzhi-delta") && n.ends_with(".json"))
-        })
-        .collect()
 }
 
 fn github_get_json(url: &str, token: Option<&str>) -> Result<String, String> {
@@ -364,6 +356,48 @@ fn github_get_json(url: &str, token: Option<&str>) -> Result<String, String> {
     Ok(body)
 }
 
+/// Latest Gitee Release for update checks (public OK; token enriches attach_files).
+fn fetch_gitee_latest_release(
+    owner: &str,
+    repo: &str,
+    token: Option<&str>,
+) -> Result<GiteeRelease, String> {
+    let latest_url = format!("https://gitee.com/api/v5/repos/{owner}/{repo}/releases/latest");
+    if let Ok(body) = gitee_get_json(&latest_url, token) {
+        let trimmed = body.trim();
+        if !trimmed.is_empty() && trimmed != "null" {
+            if let Ok(rel) = serde_json::from_str::<GiteeRelease>(trimmed) {
+                if rel.id.is_some() || !rel.tag_name.trim().is_empty() {
+                    return Ok(rel);
+                }
+            }
+        }
+    }
+    let list_url = format!(
+        "https://gitee.com/api/v5/repos/{owner}/{repo}/releases?page=1&per_page=1"
+    );
+    let body = gitee_get_json(&list_url, token)?;
+    let releases: Vec<GiteeRelease> =
+        serde_json::from_str(&body).map_err(|e| format!("解析 Gitee Release 失败：{e}"))?;
+    releases
+        .into_iter()
+        .find(|r| r.id.is_some() || !r.tag_name.trim().is_empty())
+        .ok_or_else(|| "Gitee 仓库还没有 Release".to_string())
+}
+
+fn gitee_assets_as_gh(assets: &[GiteeAsset]) -> Vec<GhAsset> {
+    assets
+        .iter()
+        .filter(|a| !a.name.trim().is_empty())
+        .map(|a| GhAsset {
+            id: a.id,
+            name: a.name.clone(),
+            size: a.size,
+            browser_download_url: a.browser_download_url.clone(),
+        })
+        .collect()
+}
+
 pub fn check_for_update(
     current_version: &str,
     owner: Option<String>,
@@ -378,151 +412,52 @@ pub fn check_for_update(
         .trim()
         .to_string();
     if owner.is_empty() || repo.is_empty() {
-        return Err("请填写 GitHub 仓库 owner/repo".to_string());
+        return Err("请填写 Gitee 仓库 owner/repo".to_string());
     }
 
-    let url = format!("https://api.github.com/repos/{owner}/{repo}/releases/latest");
-    let body = github_get_json(&url, None)?;
-    let release: GhRelease =
-        serde_json::from_str(&body).map_err(|e| format!("解析 Release 失败：{e}"))?;
+    let token = optional_gitee_token();
+    let mut release = fetch_gitee_latest_release(&owner, &repo, token.as_deref())?;
+
+    // List payloads often omit attach_files; enrich when logged in.
+    if release.assets.is_empty() {
+        if let (Some(id), Some(tok)) = (release.id, token.as_deref()) {
+            if let Ok(files) = gitee_list_attach_files(&owner, &repo, tok, id) {
+                release.assets = files
+                    .into_iter()
+                    .map(|a| GiteeAsset {
+                        id: a.id,
+                        name: a.name,
+                        size: a.size,
+                        browser_download_url: a.download_url,
+                    })
+                    .collect();
+            }
+        }
+    }
 
     let native = normalize_version(current_version);
     let frontend = crate::hotweb::effective_frontend_version(&native);
     let release_ver = normalize_version(&release.tag_name);
 
-    // Prefer channel C (web) when manifest+zip exist and shell is new enough.
-    if let (Some(manifest_asset), Some(zip_asset)) = (
-        pick_web_manifest_asset(&release.assets),
-        pick_web_zip_asset(&release.assets),
-    ) {
-        if let Ok(manifest) = fetch_web_manifest(&manifest_asset.browser_download_url) {
-            let web_ver = normalize_version(&manifest.version);
-            let min_native = normalize_version(&if manifest.min_native_version.is_empty() {
-                release_ver.clone()
-            } else {
-                manifest.min_native_version.clone()
-            });
-            let web_newer = match version_cmp(&web_ver, &frontend) {
-                Some(std::cmp::Ordering::Greater) => true,
-                Some(_) => false,
-                None => !web_ver.is_empty() && web_ver != frontend,
-            };
-            let native_ok = min_native.is_empty()
-                || !matches!(
-                    version_cmp(&native, &min_native),
-                    Some(std::cmp::Ordering::Less)
-                );
-            if web_newer && native_ok {
-                let asset_name = if manifest.asset_name.trim().is_empty() {
-                    zip_asset.name.clone()
-                } else {
-                    manifest.asset_name.trim().to_string()
-                };
-                let asset = release
-                    .assets
-                    .iter()
-                    .find(|a| a.name == asset_name)
-                    .unwrap_or(zip_asset);
-                return Ok(UpdateInfo {
-                    update_available: true,
-                    current_version: native,
-                    latest_version: web_ver,
-                    tag_name: release.tag_name,
-                    name: release.name.unwrap_or_default(),
-                    body: release.body.unwrap_or_default(),
-                    html_url: release.html_url,
-                    asset_name: asset.name.clone(),
-                    asset_url: asset.browser_download_url.clone(),
-                    asset_size: asset.size,
-                    owner,
-                    repo,
-                    channel: "web".to_string(),
-                    min_native_version: min_native,
-                    sha256: manifest.sha256.trim().to_string(),
-                    frontend_version: frontend,
-                    from_version: String::new(),
-                    base_sha256: String::new(),
-                    result_sha256: String::new(),
-                    fallback_asset_name: String::new(),
-                    fallback_asset_url: String::new(),
-                });
-            }
-        }
-    }
-
-    let installer = pick_installer_asset(&release.assets);
+    // Channel A only: NSIS setup, silent (/S /UPDATE /R). Prefer light (no WV2).
+    let gh_assets = gitee_assets_as_gh(&release.assets);
+    let installer = pick_installer_asset(&gh_assets);
     let shell_newer = match version_cmp(&release_ver, &native) {
         Some(std::cmp::Ordering::Greater) => true,
         Some(_) => false,
         None => release_ver != native && !release_ver.is_empty(),
     };
 
-    // Channel B: delta patch against a cached previous installer.
-    if shell_newer {
-        for manifest_asset in pick_delta_manifest_assets(&release.assets) {
-            let Ok(manifest) = fetch_delta_manifest(&manifest_asset.browser_download_url) else {
-                continue;
-            };
-            let from = normalize_version(&manifest.from_version);
-            let to = normalize_version(&if manifest.to_version.is_empty() {
-                release_ver.clone()
-            } else {
-                manifest.to_version.clone()
-            });
-            if from != native || to != release_ver {
-                continue;
-            }
-            if crate::delta_update::find_local_base(&from, &manifest.base_sha256).is_none() {
-                continue;
-            }
-            let patch_name = manifest.patch_asset_name.trim();
-            let Some(patch_asset) = release.assets.iter().find(|a| a.name == patch_name) else {
-                continue;
-            };
-            let (fb_name, fb_url) = if !manifest.full_asset_name.trim().is_empty() {
-                release
-                    .assets
-                    .iter()
-                    .find(|a| a.name == manifest.full_asset_name.trim())
-                    .map(|a| (a.name.clone(), a.browser_download_url.clone()))
-                    .or_else(|| {
-                        installer.map(|a| (a.name.clone(), a.browser_download_url.clone()))
-                    })
-                    .unwrap_or_default()
-            } else {
-                installer
-                    .map(|a| (a.name.clone(), a.browser_download_url.clone()))
-                    .unwrap_or_default()
-            };
-            return Ok(UpdateInfo {
-                update_available: true,
-                current_version: native,
-                latest_version: release_ver,
-                tag_name: release.tag_name,
-                name: release.name.unwrap_or_default(),
-                body: release.body.unwrap_or_default(),
-                html_url: release.html_url,
-                asset_name: patch_asset.name.clone(),
-                asset_url: patch_asset.browser_download_url.clone(),
-                asset_size: patch_asset.size,
-                owner,
-                repo,
-                channel: "delta".to_string(),
-                min_native_version: from.clone(),
-                sha256: manifest.patch_sha256.trim().to_string(),
-                frontend_version: frontend,
-                from_version: from,
-                base_sha256: manifest.base_sha256.trim().to_string(),
-                result_sha256: manifest.result_sha256.trim().to_string(),
-                fallback_asset_name: fb_name,
-                fallback_asset_url: fb_url,
-            });
-        }
-    }
-
     let asset = installer.ok_or_else(|| {
-        "最新 Release 里没有安装包（.exe）、差分包或前端热更新包".to_string()
+        "最新 Gitee Release 里没有安装包（.exe，优先 *-setup-light.exe）".to_string()
     })?;
+
+    let html_url = release.html_url.clone().unwrap_or_else(|| {
+        release
+            .id
+            .map(|id| format!("https://gitee.com/{owner}/{repo}/releases/{id}"))
+            .unwrap_or_else(|| format!("https://gitee.com/{owner}/{repo}/releases"))
+    });
 
     Ok(UpdateInfo {
         update_available: shell_newer,
@@ -531,7 +466,7 @@ pub fn check_for_update(
         tag_name: release.tag_name,
         name: release.name.unwrap_or_default(),
         body: release.body.unwrap_or_default(),
-        html_url: release.html_url,
+        html_url,
         asset_name: asset.name.clone(),
         asset_url: asset.browser_download_url.clone(),
         asset_size: asset.size,
@@ -547,23 +482,6 @@ pub fn check_for_update(
         fallback_asset_name: String::new(),
         fallback_asset_url: String::new(),
     })
-}
-
-fn fetch_web_manifest(url: &str) -> Result<crate::hotweb::WebManifest, String> {
-    let agent = http_agent(45);
-    let resp = agent
-        .get(url)
-        .set("User-Agent", "qingzhi")
-        .set("Accept", "application/json")
-        .call()
-        .map_err(|e| format!("下载热更新清单失败：{e}"))?;
-    if !(200..300).contains(&resp.status()) {
-        return Err(format!("下载热更新清单失败：HTTP {}", resp.status()));
-    }
-    let body = resp
-        .into_string()
-        .map_err(|e| format!("读取热更新清单失败：{e}"))?;
-    serde_json::from_str(&body).map_err(|e| format!("解析热更新清单失败：{e}"))
 }
 
 /// Download web zip and activate hotweb overlay (channel C).
@@ -585,23 +503,6 @@ pub fn download_and_apply_web_update(
     let status = crate::hotweb::install_zip(Path::new(&path), &manifest)?;
     emit_update_progress(100, "前端热更新已就绪");
     Ok(status)
-}
-
-fn fetch_delta_manifest(url: &str) -> Result<crate::delta_update::DeltaManifest, String> {
-    let agent = http_agent(45);
-    let resp = agent
-        .get(url)
-        .set("User-Agent", "qingzhi")
-        .set("Accept", "application/json")
-        .call()
-        .map_err(|e| format!("下载差分清单失败：{e}"))?;
-    if !(200..300).contains(&resp.status()) {
-        return Err(format!("下载差分清单失败：HTTP {}", resp.status()));
-    }
-    let body = resp
-        .into_string()
-        .map_err(|e| format!("读取差分清单失败：{e}"))?;
-    serde_json::from_str(&body).map_err(|e| format!("解析差分清单失败：{e}"))
 }
 
 /// Download delta patch, rebuild installer, cache it; on failure download full installer.
@@ -687,6 +588,44 @@ pub fn download_update(asset_url: &str, asset_name: &str) -> Result<String, Stri
     download_update_range(asset_url, asset_name, 1, 99, true)
 }
 
+fn is_transient_download_err(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    e.contains("close_notify")
+        || e.contains("connection reset")
+        || e.contains("connection refused")
+        || e.contains("broken pipe")
+        || e.contains("timed out")
+        || e.contains("timeout")
+        || e.contains("unexpected eof")
+        || e.contains("connection closed")
+        || e.contains("software caused connection abort")
+        || e.contains("wsasend")
+        || e.contains("wsarecv")
+        || e.contains("tls")
+        || e.contains("reset by peer")
+        || e.contains("failed to lookup")
+        || e.contains("temporary failure")
+}
+
+/// Candidate URLs: original + common GitHub release mirrors (CN flaky GitHub).
+fn download_url_candidates(asset_url: &str) -> Vec<String> {
+    let mut out = vec![asset_url.to_string()];
+    let u = asset_url.trim();
+    if u.contains("github.com/") || u.contains("githubusercontent.com/") {
+        for prefix in [
+            "https://ghproxy.net/",
+            "https://mirror.ghproxy.com/",
+            "https://gh.ddlc.top/",
+        ] {
+            let mirrored = format!("{prefix}{u}");
+            if !out.iter().any(|x| x == &mirrored) {
+                out.push(mirrored);
+            }
+        }
+    }
+    out
+}
+
 fn download_update_range(
     asset_url: &str,
     asset_name: &str,
@@ -699,54 +638,157 @@ fn download_update_range(
         .and_then(|s| s.to_str())
         .unwrap_or("qingzhi-setup.exe");
     let dest = downloads_dir()?.join(name);
+    // Keep partial file for resume across attempts.
     if dest.exists() {
-        let _ = std::fs::remove_file(&dest);
+        // Fresh start only when file looks complete and tiny placeholder — always resume-capable.
     }
 
     emit_update_progress(pct_from, "开始下载…");
     let agent = http_agent(600);
-    let resp = agent
-        .get(asset_url)
-        .set("User-Agent", "qingzhi")
-        .set("Accept", "application/octet-stream")
-        .call()
-        .map_err(|e| format!("下载失败：{e}"))?;
+    let urls = download_url_candidates(asset_url);
+    let mut last_err = String::new();
+    const MAX_ATTEMPTS: u32 = 8;
 
-    if !(200..300).contains(&resp.status()) {
-        return Err(format!("下载失败：HTTP {}", resp.status()));
-    }
-
-    let total = resp
-        .header("Content-Length")
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(0);
-
-    let mut reader = ProgressReader::new(
-        resp.into_reader(),
-        total,
-        pct_from.saturating_add(1).min(pct_to),
-        pct_to,
-        "下载中",
-        ProgressChannel::Update,
-    );
-    let mut file = File::create(&dest).map_err(|e| format!("无法写入下载文件：{e}"))?;
-    let mut buf = [0u8; 64 * 1024];
-
-    loop {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| format!("下载中断：{e}"))?;
-        if n == 0 {
-            break;
+    for attempt in 1..=MAX_ATTEMPTS {
+        let url = &urls[((attempt as usize) - 1) % urls.len()];
+        let existing = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+        if attempt > 1 {
+            emit_update_progress(
+                pct_from.saturating_add(1).min(pct_to),
+                &format!("网络不稳，重试 {attempt}/{MAX_ATTEMPTS}…"),
+            );
+            std::thread::sleep(Duration::from_millis(400 + u64::from(attempt) * 350));
         }
-        file.write_all(&buf[..n])
-            .map_err(|e| format!("写入失败：{e}"))?;
+
+        let mut req = agent
+            .get(url)
+            .set("User-Agent", "qingzhi")
+            .set("Accept", "application/octet-stream");
+        if existing > 0 {
+            req = req.set("Range", &format!("bytes={existing}-"));
+        }
+
+        let resp = match req.call() {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = format!("下载失败：{e}");
+                if is_transient_download_err(&last_err) {
+                    continue;
+                }
+                return Err(last_err);
+            }
+        };
+
+        let status = resp.status();
+        // 200 = full body; 206 = partial content (resume).
+        if status == 200 && existing > 0 {
+            // Server ignored Range — restart from scratch.
+            let _ = std::fs::remove_file(&dest);
+        } else if !(200..300).contains(&status) {
+            last_err = format!("下载失败：HTTP {status}");
+            if status == 416 {
+                // Range not satisfiable — file may already be complete; restart.
+                let _ = std::fs::remove_file(&dest);
+                continue;
+            }
+            if is_transient_download_err(&last_err) || status >= 500 {
+                continue;
+            }
+            return Err(last_err);
+        }
+
+        let resume_from = if status == 206 {
+            existing
+        } else {
+            0
+        };
+        if status != 206 && dest.exists() && resume_from == 0 && existing > 0 {
+            let _ = std::fs::remove_file(&dest);
+        }
+
+        let content_len = resp
+            .header("Content-Length")
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        let expected_final = if status == 206 && content_len > 0 {
+            resume_from + content_len
+        } else if status == 200 && content_len > 0 {
+            content_len
+        } else {
+            0
+        };
+
+        let open = if resume_from > 0 {
+            std::fs::OpenOptions::new().append(true).open(&dest)
+        } else {
+            File::create(&dest)
+        };
+        let mut file = match open {
+            Ok(f) => f,
+            Err(e) => return Err(format!("无法写入下载文件：{e}")),
+        };
+
+        if resume_from > 0 {
+            emit_update_progress(
+                pct_from.saturating_add(1).min(pct_to),
+                &format!("继续下载（已有 {}）…", format_bytes(resume_from)),
+            );
+        }
+
+        let mut reader = ProgressReader::new(
+            resp.into_reader(),
+            content_len,
+            pct_from.saturating_add(1).min(pct_to),
+            pct_to,
+            "下载中",
+            ProgressChannel::Update,
+        );
+
+        let mut buf = [0u8; 64 * 1024];
+        let mut stream_err: Option<String> = None;
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if let Err(e) = file.write_all(&buf[..n]) {
+                        return Err(format!("写入失败：{e}"));
+                    }
+                }
+                Err(e) => {
+                    stream_err = Some(format!("下载中断：{e}"));
+                    break;
+                }
+            }
+        }
+        let _ = file.flush();
+
+        if let Some(err) = stream_err {
+            last_err = err;
+            if is_transient_download_err(&last_err) {
+                continue;
+            }
+            return Err(last_err);
+        }
+
+        let final_len = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+        if expected_final > 0 && final_len < expected_final {
+            last_err = format!("下载不完整（{final_len}/{expected_final}），将续传重试");
+            continue;
+        }
+        if final_len == 0 {
+            last_err = "下载结果为空".to_string();
+            continue;
+        }
+
+        if finish_100 {
+            emit_update_progress(100, "下载完成");
+        }
+        return Ok(dest.display().to_string());
     }
-    file.flush().ok();
-    if finish_100 {
-        emit_update_progress(100, "下载完成");
-    }
-    Ok(dest.display().to_string())
+
+    Err(format!(
+        "{last_err}\n可在设置 → 网络开启代理/镜像后重试；或手动打开 Release 下载安装包。"
+    ))
 }
 
 fn format_bytes(n: u64) -> String {
@@ -778,12 +820,23 @@ pub fn launch_installer_versioned(
         let _ = crate::delta_update::cache_installer_base(&p, version);
     }
     // Tauri NSIS flags:
-    // /S  silent, /UPDATE in-place update (skip reinstall UI), /R relaunch after install
+    // /S silent, /P passive (skip pages even if Silent handling is incomplete),
+    // /UPDATE in-place update, /R relaunch after install.
+    // Do NOT use CREATE_NO_WINDOW on the installer — it can break NSIS/UAC handoff.
     let mut cmd = Command::new(&p);
-    cmd.args(["/S", "/UPDATE", "/R"]);
-    hide_console(&mut cmd);
+    cmd.args(["/S", "/P", "/UPDATE", "/R"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Detach so exiting the app does not kill the installer.
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
     cmd.spawn().map_err(|e| format!("无法启动安装程序：{e}"))?;
+    // Give the installer a moment to start before we tear down the app.
     if exit_app {
+        std::thread::sleep(Duration::from_millis(600));
         if let Some(app) = APP.get() {
             app.exit(0);
         }
