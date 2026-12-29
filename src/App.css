@@ -4053,7 +4053,8 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
 }
 
 .release-manager,
-.wiki-manager {
+.wiki-manager,
+.pages-manager {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -4061,6 +4062,118 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
   flex: 1;
   padding: 0.85rem 0.9rem 1.25rem;
   box-sizing: border-box;
+}
+
+.pages-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.pages-head h3 {
+  margin: 0 0 0.2rem;
+  font-size: 1rem;
+}
+
+.pages-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.pages-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 1rem 0.15rem;
+  color: var(--muted);
+}
+
+.pages-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.7rem 0.8rem;
+  margin-bottom: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.pages-status-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.pages-state.is-on {
+  color: var(--accent);
+}
+
+.pages-state.is-off {
+  color: var(--muted);
+}
+
+.pages-url {
+  word-break: break-all;
+  text-align: left;
+}
+
+.pages-form,
+.pages-cname {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.pages-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.86rem;
+}
+
+.pages-field span {
+  color: var(--muted);
+}
+
+.pages-field input,
+.pages-field select {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--control-bg);
+  color: var(--text);
+  padding: 0.45rem 0.55rem;
+}
+
+.pages-field input:focus,
+.pages-field select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.pages-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.auth-exclusive-hint {
+  margin: 0.35rem 0 0.65rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--text);
+  font-size: 0.84rem;
+  line-height: 1.45;
 }
 
 .release-manager {

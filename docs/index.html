@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>青枝 — 本地 Git 桌面工具</title>
+    <meta
+      name="description"
+      content="青枝：选一个项目文件夹，在图形界面里完成日常 Git 操作。支持 GitHub / Gitee。"
+    />
+    <link rel="icon" href="./assets/favicon.png" type="image/png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&family=Source+Sans+3:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="ambient" aria-hidden="true">
+      <span class="leaf leaf-a"></span>
+      <span class="leaf leaf-b"></span>
+      <span class="leaf leaf-c"></span>
+    </div>
+
+    <header class="top">
+      <a class="brand-mark" href="#top" aria-label="青枝首页">
+        <img src="./assets/icon.png" width="28" height="28" alt="" />
+        <span>青枝</span>
+      </a>
+      <nav class="top-nav">
+        <a href="#features">功能</a>
+        <a href="#download">下载</a>
+        <a
+          href="https://github.com/lizhihufa/gittoos"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub</a
+        >
+      </nav>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="brand-hero">青枝</p>
+          <h1>本地 Git，清透好用</h1>
+          <p class="lede">
+            选一个项目文件夹，在图形界面里完成提交、推送、历史与协作。
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" id="btn-download-hero" href="#download"
+              >下载 Windows 安装包</a
+            >
+            <a
+              class="btn btn-ghost"
+              href="https://github.com/lizhihufa/gittoos"
+              target="_blank"
+              rel="noopener noreferrer"
+              >查看源码</a
+            >
+          </div>
+          <p class="meta" id="hero-meta">当前版本 v0.1.5 · Windows x64</p>
+        </div>
+
+        <div class="hero-visual" aria-hidden="true">
+          <div class="app-frame">
+            <div class="app-chrome">
+              <i></i><i></i><i></i>
+              <span>青枝</span>
+            </div>
+            <div class="app-body">
+              <aside>
+                <em>已暂存</em>
+                <em>未暂存</em>
+                <em class="on">本地分支</em>
+                <em>远程</em>
+              </aside>
+              <div class="app-main">
+                <div class="app-tabs">
+                  <span class="on">概览</span><span>历史</span><span>协作</span>
+                </div>
+                <div class="app-panel">
+                  <div class="bar"></div>
+                  <div class="bar short"></div>
+                  <div class="chips">
+                    <b></b><b></b><b></b>
+                  </div>
+                  <div class="diff">
+                    <i class="add"></i><i class="add"></i><i class="del"></i
+                    ><i></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="features" id="features">
+        <h2>日常 Git，一屏做完</h2>
+        <p class="section-lede">
+          提交、分支、历史、Release、Wiki 与协作，按任务分区，不堆仪表盘。
+        </p>
+        <ul class="feature-list">
+          <li>
+            <strong>本地优先</strong>
+            <span>仓库开在本机文件夹里，操作路径清晰可追。</span>
+          </li>
+          <li>
+            <strong>GitHub / Gitee</strong>
+            <span>登录、推送、发布与协作；同一时间只保留一个平台账号。</span>
+          </li>
+          <li>
+            <strong>发布与文档</strong>
+            <span>Release 上传、Wiki 编辑、GitHub Pages 一站管理。</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="download" id="download">
+        <h2>下载青枝</h2>
+        <p class="section-lede">
+          个人学习与非商业用途免费使用。安装即表示同意许可协议。
+        </p>
+
+        <div class="download-actions">
+          <a
+            class="btn btn-primary btn-lg"
+            id="btn-download"
+            href="https://github.com/lizhihufa/gittoos/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            下载最新版
+            <small id="dl-version">v0.1.5</small>
+          </a>
+          <div class="download-links">
+            <a
+              href="https://github.com/lizhihufa/gittoos/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+              >GitHub Releases</a
+            >
+            <a
+              href="https://gitee.com/lizhihufa/gittoos/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Gitee Releases</a
+            >
+            <a
+              href="https://github.com/lizhihufa/gittoos/blob/main/EULA.txt"
+              target="_blank"
+              rel="noopener noreferrer"
+              >许可协议</a
+            >
+          </div>
+          <p class="hint" id="dl-hint">
+            优先推荐轻量安装包（<code>*-setup-light.exe</code>）。若直链未解析到，请到
+            Releases 页手动下载。
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div>
+        <strong>青枝</strong>
+        <span>理智护发 · 非商业许可</span>
+      </div>
+      <div class="foot-links">
+        <a
+          href="https://github.com/lizhihufa/gittoos"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub</a
+        >
+        <a
+          href="https://gitee.com/lizhihufa/gittoos"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Gitee</a
+        >
+      </div>
+    </footer>
+
+    <script src="./site.js"></script>
+  </body>
+</html>

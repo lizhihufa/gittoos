@@ -320,6 +320,22 @@ export interface ReleaseItem {
 
 export type WikiPlatform = "github" | "gitee";
 
+export interface GithubPagesStatus {
+  enabled: boolean;
+  url: string;
+  htmlUrl: string;
+  status: string;
+  cname: string;
+  buildType: string;
+  sourceBranch: string;
+  sourcePath: string;
+  public: boolean;
+  httpsEnforced: boolean;
+  latestBuildStatus: string;
+  latestBuildUrl: string;
+  hasToken: boolean;
+}
+
 export interface WikiStatus {
   platform: string;
   owner: string;

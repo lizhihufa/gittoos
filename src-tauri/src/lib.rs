@@ -2,6 +2,7 @@ mod collab;
 mod delta_update;
 mod git;
 mod hotweb;
+mod pages;
 mod paths;
 mod permissions;
 mod secret_store;
@@ -2568,6 +2569,76 @@ async fn wiki_web_url(
 }
 
 #[tauri::command]
+async fn github_pages_status(
+    owner: String,
+    repo: String,
+) -> Result<pages::GithubPagesStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || pages::github_pages_status(&owner, &repo))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn github_pages_enable(
+    app: AppHandle,
+    owner: String,
+    repo: String,
+    branch: String,
+    path: String,
+) -> Result<pages::GithubPagesStatus, String> {
+    permissions::require(&app, "pages")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        pages::github_pages_enable(&owner, &repo, &branch, &path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn github_pages_disable(
+    app: AppHandle,
+    owner: String,
+    repo: String,
+) -> Result<pages::GithubPagesStatus, String> {
+    permissions::require(&app, "pages")?;
+    tauri::async_runtime::spawn_blocking(move || pages::github_pages_disable(&owner, &repo))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn github_pages_set_cname(
+    app: AppHandle,
+    owner: String,
+    repo: String,
+    cname: String,
+) -> Result<pages::GithubPagesStatus, String> {
+    permissions::require(&app, "pages")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        pages::github_pages_set_cname(&owner, &repo, &cname)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn github_pages_request_build(
+    app: AppHandle,
+    owner: String,
+    repo: String,
+) -> Result<pages::GithubPagesStatus, String> {
+    permissions::require(&app, "pages")?;
+    tauri::async_runtime::spawn_blocking(move || pages::github_pages_request_build(&owner, &repo))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn github_pages_web_url(owner: String, repo: String) -> Result<String, String> {
+    pages::github_pages_web_url(&owner, &repo)
+}
+
+#[tauri::command]
 async fn get_platform_repo_stats(
     platform: String,
     owner: String,
@@ -3232,6 +3303,12 @@ pub fn run() {
             wiki_init,
             wiki_commit_push,
             wiki_web_url,
+            github_pages_status,
+            github_pages_enable,
+            github_pages_disable,
+            github_pages_set_cname,
+            github_pages_request_build,
+            github_pages_web_url,
             get_platform_repo_stats,
             collab_list_collaborators,
             collab_add_collaborator,

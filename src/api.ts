@@ -638,6 +638,41 @@ export const api = {
     }),
   wikiWebUrl: (platform: string, owner: string, repo: string) =>
     invoke<string>("wiki_web_url", { platform, owner, repo }),
+  githubPagesStatus: (owner: string, repo: string) =>
+    invoke<import("./types").GithubPagesStatus>("github_pages_status", {
+      owner,
+      repo,
+    }),
+  githubPagesEnable: (
+    owner: string,
+    repo: string,
+    branch: string,
+    path: string,
+  ) =>
+    invoke<import("./types").GithubPagesStatus>("github_pages_enable", {
+      owner,
+      repo,
+      branch,
+      path,
+    }),
+  githubPagesDisable: (owner: string, repo: string) =>
+    invoke<import("./types").GithubPagesStatus>("github_pages_disable", {
+      owner,
+      repo,
+    }),
+  githubPagesSetCname: (owner: string, repo: string, cname: string) =>
+    invoke<import("./types").GithubPagesStatus>("github_pages_set_cname", {
+      owner,
+      repo,
+      cname,
+    }),
+  githubPagesRequestBuild: (owner: string, repo: string) =>
+    invoke<import("./types").GithubPagesStatus>("github_pages_request_build", {
+      owner,
+      repo,
+    }),
+  githubPagesWebUrl: (owner: string, repo: string) =>
+    invoke<string>("github_pages_web_url", { owner, repo }),
   getPlatformRepoStats: (platform: string, owner: string, repo: string) =>
     invoke<import("./types").PlatformRepoStats>("get_platform_repo_stats", {
       platform,

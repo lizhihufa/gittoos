@@ -29,13 +29,9 @@ type SetNotice = (text: string | null, sticky?: boolean) => void;
 export const UPDATE_REPO_OWNER = "lizhihufa";
 export const UPDATE_REPO_NAME = "gittoos";
 
-function sleep(ms: number) {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
 /**
- * Serial boot: Git info → ensure creds → accounts → silent update check.
- * Avoids parallel IPC that races with HMR / custom protocol.
+ * Boot: Git info → ensure creds → accounts → silent update check.
+ * Keep IPC light on first paint; avoid artificial waits.
  */
 export function useAuthBootstrap(opts: {
   appVersion: string;
@@ -138,26 +134,27 @@ export function useAuthBootstrap(opts: {
       setTerminal(
         (prev) => `${prev}# ${i18n(loc, "terminal.preparingGit")}\n`,
       );
-      try {
-        const info = await api.getGitInfo();
+      // Run Git probe and auth restore in parallel to cut cold-start wait.
+      const gitTask = (async () => {
+        try {
+          const info = await api.getGitInfo();
+          if (cancelled) return;
+          setGitInfo(info);
+          setTerminal((prev) => `${prev}# ${info.version}\n# ${info.path}\n`);
+        } catch (e) {
+          if (!cancelled) setError(failureLine(e));
+        }
+      })();
+      const authTask = (async () => {
+        try {
+          await api.authEnsureCredentials();
+        } catch {
+          /* ignore transient IPC */
+        }
         if (cancelled) return;
-        setGitInfo(info);
-        setTerminal((prev) => `${prev}# ${info.version}\n# ${info.path}\n`);
-      } catch (e) {
-        if (!cancelled) setError(failureLine(e));
-      }
-
-      // Let first paint / IPC settle before auth traffic.
-      await sleep(400);
-      if (cancelled) return;
-
-      try {
-        await api.authEnsureCredentials();
-      } catch {
-        /* ignore transient IPC */
-      }
-      if (cancelled) return;
-      await refreshAccounts();
+        await refreshAccounts();
+      })();
+      await Promise.all([gitTask, authTask]);
       if (cancelled) return;
       setBootReady(true);
     })();
@@ -170,7 +167,7 @@ export function useAuthBootstrap(opts: {
     if (!bootReady || !appVersion || appVersion === "…") return;
     const timer = window.setTimeout(() => {
       void checkForUpdate(true);
-    }, 800);
+    }, 200);
     return () => window.clearTimeout(timer);
   }, [bootReady, appVersion, checkForUpdate]);
 

@@ -6,6 +6,7 @@ export type FeaturePermKey =
   | "publishRemote"
   | "release"
   | "wiki"
+  | "pages"
   | "collab"
   | "mirror"
   | "destructive"
@@ -19,6 +20,7 @@ export const FEATURE_PERM_KEYS: FeaturePermKey[] = [
   "publishRemote",
   "release",
   "wiki",
+  "pages",
   "collab",
   "mirror",
   "destructive",
@@ -31,6 +33,7 @@ export const DEFAULT_FEATURE_PERMISSIONS: FeaturePermissions = {
   publishRemote: true,
   release: true,
   wiki: true,
+  pages: true,
   collab: true,
   mirror: true,
   destructive: true,
@@ -70,6 +73,12 @@ export const FEATURE_PERM_META: Record<
     descZh: "同步、初始化、保存与推送仓库 Wiki",
     titleEn: "Wiki editing",
     descEn: "Sync, init, save, and push repository wiki",
+  },
+  pages: {
+    titleZh: "GitHub Pages",
+    descZh: "启用、更新、关闭仓库的 GitHub Pages 站点",
+    titleEn: "GitHub Pages",
+    descEn: "Enable, update, or disable GitHub Pages for a repository",
   },
   collab: {
     titleZh: "协同开发",

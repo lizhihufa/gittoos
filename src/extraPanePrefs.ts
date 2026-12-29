@@ -9,6 +9,7 @@ export const ALL_EXTRA_PANES = [
   "terminal",
   "releases",
   "wiki",
+  "pages",
   "collab",
 ] as const;
 
@@ -26,6 +27,7 @@ export const DEFAULT_EXTRA_PANE_ORDER: ExtraPaneId[] = [
   "tags",
   "releases",
   "wiki",
+  "pages",
   "collab",
 ];
 
@@ -38,6 +40,7 @@ export const DEFAULT_EXTRA_PANE_ENABLED: ExtraPaneEnabled = {
   terminal: true,
   releases: false,
   wiki: false,
+  pages: false,
   collab: true,
 };
 
@@ -62,6 +65,7 @@ export const PANE_I18N_KEY: Record<ExtraPaneId, string> = {
   terminal: "pane.terminal",
   releases: "pane.releases",
   wiki: "pane.wiki",
+  pages: "pane.pages",
   collab: "pane.collab",
 };
 

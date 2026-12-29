@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../api";
 import { t as i18n } from "../i18n";
@@ -24,6 +24,23 @@ import {
 import { PlatformToggle } from "./PlatformToggle";
 
 export type OverviewPlatform = "local" | "github" | "gitee";
+
+type OverviewStatsCache = {
+  stats: PlatformRepoStats;
+  at: number;
+};
+
+/** Session cache so GitHub ↔ Gitee switch paints instantly. */
+const overviewStatsCache = new Map<string, OverviewStatsCache>();
+const OVERVIEW_STATS_TTL_MS = 5 * 60 * 1000;
+
+function overviewStatsKey(
+  platform: OverviewPlatform,
+  owner: string,
+  repo: string,
+): string {
+  return `${platform}|${owner}|${repo}`.toLowerCase();
+}
 
 const SKINNED_THEMES = new Set<ThemeStyleId>([
   "tech",
@@ -119,6 +136,7 @@ export function OverviewPane(props: Props) {
   const [error, setError] = useState<string | null>(null);
   const [largeFiles, setLargeFiles] = useState<LargeFileInfo[]>([]);
   const [timings, setTimings] = useState<TimingSample[]>(() => loadTimings());
+  const statsSourceKeyRef = useRef("");
 
   const activity = useMemo(() => {
     const map = new Map<string, number>();
@@ -226,27 +244,60 @@ export function OverviewPane(props: Props) {
     };
   }, [props.platform, props.repoPath, changes.length]);
 
+  // Restore cached platform stats during render so switching GitHub/Gitee
+  // does not flash the loading empty state.
+  const activeStatsKey =
+    props.platform !== "local" &&
+    platformTarget?.owner &&
+    platformTarget?.repo &&
+    platformTarget.loggedIn
+      ? overviewStatsKey(
+          props.platform,
+          platformTarget.owner,
+          platformTarget.repo,
+        )
+      : "";
+  if (statsSourceKeyRef.current !== activeStatsKey) {
+    statsSourceKeyRef.current = activeStatsKey;
+    const cached = activeStatsKey
+      ? overviewStatsCache.get(activeStatsKey)
+      : undefined;
+    setStats(cached?.stats ?? null);
+    setError(
+      props.platform !== "local" && platformTarget && !platformTarget.owner
+        ? i18n(loc, "overview.needRepo")
+        : null,
+    );
+    setLoading(Boolean(activeStatsKey) && !cached);
+  }
+
   useEffect(() => {
     if (props.platform === "local" || !platformTarget) {
-      setStats(null);
-      setError(null);
-      setLoading(false);
       return;
     }
     if (!platformTarget.owner || !platformTarget.repo) {
-      setStats(null);
-      setError(i18n(loc, "overview.needRepo"));
-      setLoading(false);
       return;
     }
     if (!platformTarget.loggedIn) {
-      setStats(null);
+      return;
+    }
+    const key = overviewStatsKey(
+      props.platform,
+      platformTarget.owner,
+      platformTarget.repo,
+    );
+    const cached = overviewStatsCache.get(key);
+    const fresh =
+      cached != null && Date.now() - cached.at < OVERVIEW_STATS_TTL_MS;
+    if (fresh) {
+      setStats(cached.stats);
       setError(null);
       setLoading(false);
       return;
     }
+
     let cancelled = false;
-    setLoading(true);
+    if (!cached) setLoading(true);
     setError(null);
     void api
       .getPlatformRepoStats(
@@ -255,6 +306,7 @@ export function OverviewPane(props: Props) {
         platformTarget.repo,
       )
       .then((data) => {
+        overviewStatsCache.set(key, { stats: data, at: Date.now() });
         if (!cancelled) {
           setStats(data);
           setLoading(false);
@@ -262,7 +314,7 @@ export function OverviewPane(props: Props) {
       })
       .catch((e) => {
         if (!cancelled) {
-          setStats(null);
+          if (!cached) setStats(null);
           setError(failureLine(e));
           setLoading(false);
         }

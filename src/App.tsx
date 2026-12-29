@@ -214,9 +214,6 @@ type BootState = {
   fromCache: boolean;
 };
 
-function sleep(ms: number) {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
 
 export default function App() {
   const [gitInfo, setGitInfo] = useState<GitInfo | null>(null);
@@ -1044,7 +1041,6 @@ export default function App() {
             setStashes(cached.extras.stashes);
             setTags(cached.extras.tags);
           }
-          // Enter repo under the loading overlay, then sync before revealing UI.
           repoPathRef.current = path;
           setRepoPath(path);
           setBoot({
@@ -1075,7 +1071,7 @@ export default function App() {
             label: i18n(bootLoc, "boot.entering"),
             fromCache: true,
           });
-          await sleep(280);
+          await new Promise((r) => window.setTimeout(r, 80));
           setBoot(null);
           setEntering(true);
           busyRef.current = false;
@@ -1097,9 +1093,8 @@ export default function App() {
           label: i18n(bootLoc, "boot.loadHistory"),
           fromCache: false,
         });
-        let extras = undefined;
         try {
-          extras = await api.getRepoExtras(path);
+          const extras = await api.getRepoExtras(path);
           setCommits(extras.commits);
           setStashes(extras.stashes);
           setTags(extras.tags);
@@ -1113,6 +1108,7 @@ export default function App() {
           label: i18n(bootLoc, "boot.layout"),
           fromCache: false,
         });
+        repoPathRef.current = path;
         setRepoPath(path);
         setBoot({
           path,
@@ -1120,7 +1116,7 @@ export default function App() {
           label: i18n(bootLoc, "boot.done"),
           fromCache: false,
         });
-        await sleep(280);
+        await new Promise((r) => window.setTimeout(r, 80));
         setBoot(null);
         setEntering(true);
         busyRef.current = false;
@@ -1128,13 +1124,13 @@ export default function App() {
         if (pendingPublishRef.current) {
           const name = pendingPublishRef.current;
           pendingPublishRef.current = null;
-            setPublishDraft({
-              name,
+          setPublishDraft({
+            name,
             toGithub: false,
             toGitee: false,
-              privateRepo: false,
-            });
-            setPublishDialog({ path, name });
+            privateRepo: false,
+          });
+          setPublishDialog({ path, name });
         }
       } catch (e) {
         pendingPublishRef.current = null;
@@ -1554,14 +1550,22 @@ export default function App() {
 
   function applyAccount(status: ProviderStatus) {
     const key = (status.provider === "gitee" ? "gitee" : "github") as AuthProvider;
-    setAccounts((prev) =>
-      prev
-        ? { ...prev, [key]: status }
-        : {
-            github: key === "github" ? status : emptyProvider("github"),
-            gitee: key === "gitee" ? status : emptyProvider("gitee"),
-          },
-    );
+    const other = (key === "github" ? "gitee" : "github") as AuthProvider;
+    setAccounts((prev) => {
+      const base = prev ?? {
+        github: emptyProvider("github"),
+        gitee: emptyProvider("gitee"),
+      };
+      // Exclusive login: signing into one platform clears the other in UI.
+      if (status.loggedIn) {
+        return {
+          ...base,
+          [key]: status,
+          [other]: emptyProvider(other),
+        };
+      }
+      return { ...base, [key]: status };
+    });
     setDrafts((prev) => ({
       ...prev,
       [key]: { ...prev[key], token: "" },
@@ -1708,6 +1712,15 @@ export default function App() {
     }));
   }
 
+  function exclusiveLoginNotice(provider: AuthProvider, login: string, prefix: string) {
+    const other = provider === "github" ? "gitee" : "github";
+    const otherWasIn = Boolean(accounts?.[other]?.loggedIn);
+    const otherLabel = other === "github" ? "GitHub" : "Gitee";
+    return otherWasIn
+      ? `${prefix}${login}（已自动退出 ${otherLabel}）`
+      : `${prefix}${login}`;
+  }
+
   async function loginWithGitManager(provider: AuthProvider) {
     setBusy(true);
     setError(null);
@@ -1719,12 +1732,13 @@ export default function App() {
     );
     try {
       const status = await api.authManagerLogin(provider);
+      const notice = exclusiveLoginNotice(provider, status.login, "已通过 Git 登录：");
       applyAccount(status);
       setAddingAccount(false);
       setSessionWarnings((prev) =>
         prev.filter((p) => p !== (provider === "github" ? "GitHub" : "Gitee")),
       );
-      setNotice(`已通过 Git 登录：${status.login}`);
+      setNotice(notice);
     } catch (e) {
       setNotice(null);
       setError(failureLine(e));
@@ -1760,12 +1774,13 @@ export default function App() {
       await openUrl(begin.authUrl);
       setNotice("请在浏览器完成授权，返回本窗口等待…");
       const status = await api.authFinishBrowser(provider);
+      const notice = exclusiveLoginNotice(provider, status.login, "已通过浏览器登录：");
       applyAccount(status);
       setAddingAccount(false);
       setSessionWarnings((prev) =>
         prev.filter((p) => p !== (provider === "github" ? "GitHub" : "Gitee")),
       );
-      setNotice(`已通过浏览器登录：${status.login}`);
+      setNotice(notice);
     } catch (e) {
       setNotice(null);
       setError(failureLine(e));
@@ -1804,10 +1819,15 @@ export default function App() {
               stopDevicePoll();
               setDeviceFlow(null);
               setDeviceStatus("");
+              const notice = exclusiveLoginNotice(
+                "github",
+                result.account.login,
+                "已通过设备码登录：",
+              );
               applyAccount(result.account);
               setAddingAccount(false);
               setSessionWarnings((prev) => prev.filter((p) => p !== "GitHub"));
-              setNotice(`已通过设备码登录：${result.account.login}`);
+              setNotice(notice);
               return;
             }
             const nextInterval =
@@ -1861,13 +1881,14 @@ export default function App() {
     setAuthHint(null);
     try {
       const status = await api.authLoginToken(provider, token);
+      const notice = exclusiveLoginNotice(provider, status.login, "已登录 ");
       applyAccount(status);
       updateDraft(provider, { token: "" });
       setAddingAccount(false);
       setSessionWarnings((prev) =>
         prev.filter((p) => p !== (provider === "github" ? "GitHub" : "Gitee")),
       );
-      setNotice(`已登录 ${status.login}`);
+      setNotice(notice);
     } catch (e) {
       setError(failureLine(e));
       setAuthHint(provider);
@@ -5005,6 +5026,7 @@ export default function App() {
           }
           releaseAllowed={prefs.permissions.release}
           wikiAllowed={prefs.permissions.wiki}
+          pagesAllowed={prefs.permissions.pages}
           collabAllowed={prefs.permissions.collab}
           collabInitialTab={collabInitialTab}
           currentBranch={status?.branch ?? ""}

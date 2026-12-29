@@ -31,6 +31,7 @@ import {
   type ReleasePlatform,
 } from "./ReleaseManager";
 import { WikiManager } from "./WikiManager";
+import { PagesManager } from "./PagesManager";
 import { CollabPane } from "./CollabPane";
 import type { CollabTab } from "../types";
 import {
@@ -187,6 +188,8 @@ interface Props {
   releaseAllowed?: boolean;
   /** When false, Wiki pane actions are blocked (Settings → 权限). */
   wikiAllowed?: boolean;
+  /** When false, GitHub Pages pane actions are blocked (Settings → 权限). */
+  pagesAllowed?: boolean;
   /** When false, Collab pane actions are blocked (Settings → 权限). */
   collabAllowed?: boolean;
   collabInitialTab?: CollabTab;
@@ -195,7 +198,7 @@ interface Props {
   remoteBranches?: import("../types").RemoteBranchInfo[];
   pushRemoteName?: string;
   giteeRemoteName?: string;
-  onFeatureDenied?: (feature: "release" | "wiki" | "collab") => void;
+  onFeatureDenied?: (feature: "release" | "wiki" | "pages" | "collab") => void;
   onCollabRepoChanged?: () => void;
   onOpenCollab?: (tab: CollabTab) => void;
   onConfigureReleaseRepo?: () => void;
@@ -1215,6 +1218,24 @@ export function ExtraPane(props: Props) {
           onFeatureDenied={() => props.onFeatureDenied?.("wiki")}
           onConfigureRepo={props.onConfigureReleaseRepo}
           progress={props.wikiProgress ?? null}
+          locale={loc}
+        />
+      )}
+      {props.pane === "pages" && (
+        <PagesManager
+          owner={props.releaseOwner}
+          repo={props.releaseRepo}
+          currentBranch={props.currentBranch || ""}
+          localBranches={props.localBranchNames || []}
+          githubLoggedIn={props.githubLoggedIn}
+          busy={props.busy || props.updateBusy}
+          onBusy={props.onUpdateBusy}
+          onNotice={props.onNotice}
+          onError={props.onError}
+          onOpenAuth={() => props.onOpenAuth("github")}
+          featureAllowed={props.pagesAllowed !== false}
+          onFeatureDenied={() => props.onFeatureDenied?.("pages")}
+          onConfigureRepo={props.onConfigureReleaseRepo}
           locale={loc}
         />
       )}
