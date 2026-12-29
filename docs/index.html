@@ -6,183 +6,380 @@
     <title>青枝 — 本地 Git 桌面工具</title>
     <meta
       name="description"
-      content="青枝：选一个项目文件夹，在图形界面里完成日常 Git 操作。支持 GitHub / Gitee。"
+      content="青枝：选一个项目文件夹，在图形界面里完成日常 Git 操作。支持 GitHub / Gitee、Release、Wiki 与 Pages。"
     />
+    <meta property="og:title" content="青枝 — 本地 Git 桌面工具" />
+    <meta
+      property="og:description"
+      content="清透纸感的本地 Git 桌面客户端。提交、历史、协作与发布，一屏做完。"
+    />
+    <meta property="og:image" content="./assets/hero-atmosphere.jpg" />
     <link rel="icon" href="./assets/favicon.png" type="image/png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&family=Source+Sans+3:wght@400;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div class="ambient" aria-hidden="true">
-      <span class="leaf leaf-a"></span>
-      <span class="leaf leaf-b"></span>
-      <span class="leaf leaf-c"></span>
-    </div>
+    <div class="grain" aria-hidden="true"></div>
 
-    <header class="top">
-      <a class="brand-mark" href="#top" aria-label="青枝首页">
-        <img src="./assets/icon.png" width="28" height="28" alt="" />
+    <header class="top" id="site-top">
+      <a class="brand-mark" href="#top">
+        <img src="./assets/icon.png" width="30" height="30" alt="" />
         <span>青枝</span>
       </a>
-      <nav class="top-nav">
-        <a href="#features">功能</a>
+      <nav class="top-nav" aria-label="页面导航">
+        <a href="#story">理念</a>
+        <a href="#workflow">流程</a>
+        <a href="#gallery">界面</a>
+        <a href="#capabilities">能力</a>
         <a href="#download">下载</a>
         <a
+          class="nav-ext"
           href="https://github.com/lizhihufa/gittoos"
           target="_blank"
           rel="noopener noreferrer"
           >GitHub</a
         >
       </nav>
+      <a class="btn btn-primary btn-sm top-cta" id="btn-download-nav" href="#download"
+        >下载</a
+      >
     </header>
 
     <main id="top">
+      <!-- Hero: brand + one message + CTA + full-bleed atmosphere -->
       <section class="hero">
-        <div class="hero-copy">
-          <p class="brand-hero">青枝</p>
-          <h1>本地 Git，清透好用</h1>
-          <p class="lede">
-            选一个项目文件夹，在图形界面里完成提交、推送、历史与协作。
-          </p>
-          <div class="cta-row">
-            <a class="btn btn-primary" id="btn-download-hero" href="#download"
-              >下载 Windows 安装包</a
-            >
-            <a
-              class="btn btn-ghost"
-              href="https://github.com/lizhihufa/gittoos"
-              target="_blank"
-              rel="noopener noreferrer"
-              >查看源码</a
-            >
-          </div>
-          <p class="meta" id="hero-meta">当前版本 v0.1.5 · Windows x64</p>
+        <div class="hero-bg" aria-hidden="true">
+          <img
+            src="./assets/hero-atmosphere.jpg"
+            alt=""
+            width="1600"
+            height="900"
+          />
+          <div class="hero-scrim"></div>
         </div>
 
-        <div class="hero-visual" aria-hidden="true">
-          <div class="app-frame">
-            <div class="app-chrome">
-              <i></i><i></i><i></i>
-              <span>青枝</span>
+        <div class="hero-inner">
+          <div class="hero-copy">
+            <p class="brand-hero">青枝</p>
+            <h1>本地 Git，清透好用</h1>
+            <p class="lede">
+              选一个项目文件夹，在图形界面里完成提交、推送、历史与协作。
+            </p>
+            <div class="cta-row">
+              <a class="btn btn-primary" id="btn-download-hero" href="#download"
+                >下载 Windows 安装包</a
+              >
+              <a class="btn btn-ghost" href="#gallery">看看界面</a>
             </div>
-            <div class="app-body">
-              <aside>
-                <em>已暂存</em>
-                <em>未暂存</em>
-                <em class="on">本地分支</em>
-                <em>远程</em>
-              </aside>
-              <div class="app-main">
-                <div class="app-tabs">
-                  <span class="on">概览</span><span>历史</span><span>协作</span>
-                </div>
-                <div class="app-panel">
-                  <div class="bar"></div>
-                  <div class="bar short"></div>
-                  <div class="chips">
-                    <b></b><b></b><b></b>
-                  </div>
-                  <div class="diff">
-                    <i class="add"></i><i class="add"></i><i class="del"></i
-                    ><i></i>
-                  </div>
-                </div>
-              </div>
+            <p class="meta" id="hero-meta">当前版本 v0.1.5 · Windows x64 · 非商业许可</p>
+          </div>
+
+          <div class="hero-stage" aria-hidden="true">
+            <div class="stage-window float-a">
+              <img
+                src="./assets/shot-overview.jpg"
+                alt=""
+                width="960"
+                height="540"
+              />
+            </div>
+            <div class="stage-window float-b">
+              <img src="./assets/shot-diff.jpg" alt="" width="960" height="540" />
             </div>
           </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span>提交</span>
+          <span>分支</span>
+          <span>历史</span>
+          <span>Diff</span>
+          <span>协作</span>
+          <span>Release</span>
+          <span>Wiki</span>
+          <span>Pages</span>
+          <span>GitHub</span>
+          <span>Gitee</span>
         </div>
       </section>
 
-      <section class="features" id="features">
-        <h2>日常 Git，一屏做完</h2>
-        <p class="section-lede">
-          提交、分支、历史、Release、Wiki 与协作，按任务分区，不堆仪表盘。
-        </p>
-        <ul class="feature-list">
+      <section class="story" id="story">
+        <div class="story-grid">
+          <div>
+            <p class="eyebrow">为什么做青枝</p>
+            <h2>工具该像一张干净的纸</h2>
+            <p>
+              命令行很强，但日常提交、看历史、对 diff、发 Release
+              时，多数人更需要一眼能读懂的界面。青枝把这些动作收进分区面板：信息优先，装饰退后。
+            </p>
+            <p>
+              视觉沿用产品内的「青枝」主题——淡绿纸感、清晰描边、明确的主次按钮。官网与客户端是同一套气质，不是另一套营销皮肤。
+            </p>
+          </div>
+          <blockquote class="quote">
+            <p>选一个文件夹，就能开始。推送、协作、发布，都还在同一扇窗里。</p>
+            <cite>理智护发 · 作者</cite>
+          </blockquote>
+        </div>
+      </section>
+
+      <section class="workflow" id="workflow">
+        <div class="section-head">
+          <p class="eyebrow">上手路径</p>
+          <h2>四步走完日常</h2>
+          <p class="section-lede">打开仓库 → 整理改动 → 写清提交 → 推到远程。</p>
+        </div>
+        <ol class="steps">
           <li>
-            <strong>本地优先</strong>
-            <span>仓库开在本机文件夹里，操作路径清晰可追。</span>
+            <span class="step-num">01</span>
+            <strong>打开本地仓库</strong>
+            <p>选择已有 Git 项目，或克隆 / 初始化一个新文件夹。</p>
           </li>
           <li>
-            <strong>GitHub / Gitee</strong>
-            <span>登录、推送、发布与协作；同一时间只保留一个平台账号。</span>
+            <span class="step-num">02</span>
+            <strong>暂存与对比</strong>
+            <p>左侧看改动列表，右侧读 diff；按块暂存或丢弃，路径清楚。</p>
           </li>
           <li>
-            <strong>发布与文档</strong>
-            <span>Release 上传、Wiki 编辑、GitHub Pages 一站管理。</span>
+            <span class="step-num">03</span>
+            <strong>提交与分支</strong>
+            <p>写提交说明，切换、创建、合并分支；历史图随时可回看。</p>
           </li>
-        </ul>
+          <li>
+            <span class="step-num">04</span>
+            <strong>推送与发布</span>
+            <p>登录 GitHub 或 Gitee，推送代码，管理 Release、Wiki、Pages。</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="gallery" id="gallery">
+        <div class="section-head">
+          <p class="eyebrow">界面一瞥</p>
+          <h2>概览与 Diff，各司其职</h2>
+          <p class="section-lede">
+            第一屏是工作区与分支；需要对照时再进 Diff。分区明确，不把一切塞进一张仪表盘。
+          </p>
+        </div>
+
+        <figure class="shot shot-wide reveal">
+          <img
+            src="./assets/shot-overview.jpg"
+            alt="青枝概览界面示意：左侧改动与分支，右侧工作区"
+            width="1280"
+            height="720"
+          />
+          <figcaption>
+            <strong>概览</strong>
+            <span>暂存区、未暂存、本地 / 远程分支，一眼分清当前仓库状态。</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot shot-wide reveal">
+          <img
+            src="./assets/shot-diff.jpg"
+            alt="青枝 Diff 界面示意：增删行高亮对照"
+            width="1280"
+            height="720"
+          />
+          <figcaption>
+            <strong>Diff</strong>
+            <span>增删着色清晰，适合审查改动后再提交或回退某段。</span>
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="capabilities" id="capabilities">
+        <div class="section-head">
+          <p class="eyebrow">能力地图</p>
+          <h2>从日常到发布</h2>
+          <p class="section-lede">按任务分栏，需要时再打开，而不是永久铺满屏幕。</p>
+        </div>
+
+        <div class="cap-grid">
+          <article>
+            <h3>工作区</h3>
+            <p>暂存、提交、丢弃、忽略；大文件提示与冲突编辑放在顺手的位置。</p>
+          </article>
+          <article>
+            <h3>历史与分支</h3>
+            <p>提交图、标签、储藏、比较引用；检出、重置、拣选都有确认门槛。</p>
+          </article>
+          <article>
+            <h3>协作</h3>
+            <p>成员、Pull Request / 合并请求、Issues；平台切换，登录后再写。</p>
+          </article>
+          <article>
+            <h3>发布</h3>
+            <p>上传 Release 资源、编辑说明；对接 GitHub / Gitee 的发布页。</p>
+          </article>
+          <article>
+            <h3>Wiki</h3>
+            <p>本地同步仓库 Wiki，侧栏与页脚约定文件，保存后推送。</p>
+          </article>
+          <article>
+            <h3>GitHub Pages</h3>
+            <p>为仓库启用静态站：选分支与 <code>/docs</code>，设置域名、触发重建。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="platforms" id="platforms">
+        <div class="plat-inner">
+          <div>
+            <p class="eyebrow">远程平台</p>
+            <h2>GitHub 与 Gitee，择一登录</h2>
+            <p class="section-lede">
+              推送、发布、协作都走当前登录的平台。同一时间只保留一个账号，避免凭据缠在一起。
+            </p>
+          </div>
+          <ul class="plat-list">
+            <li>
+              <strong>GitHub</strong>
+              <span>OAuth / Token / 设备码 / Git 凭据管理器</span>
+            </li>
+            <li>
+              <strong>Gitee</strong>
+              <span>OAuth / Token / Git 凭据；国内仓库推拉更近</span>
+            </li>
+          </ul>
+        </div>
       </section>
 
       <section class="download" id="download">
-        <h2>下载青枝</h2>
-        <p class="section-lede">
-          个人学习与非商业用途免费使用。安装即表示同意许可协议。
-        </p>
-
-        <div class="download-actions">
-          <a
-            class="btn btn-primary btn-lg"
-            id="btn-download"
-            href="https://github.com/lizhihufa/gittoos/releases/latest"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            下载最新版
-            <small id="dl-version">v0.1.5</small>
-          </a>
-          <div class="download-links">
+        <div class="dl-panel">
+          <div class="dl-copy">
+            <p class="eyebrow">获取安装包</p>
+            <h2>下载青枝</h2>
+            <p>
+              个人学习与非商业用途免费使用。安装即表示同意许可协议。推荐 Windows
+              x64 轻量安装包。
+            </p>
+            <ul class="dl-checklist">
+              <li>需要本机已安装 Git</li>
+              <li>Windows 会附带 / 检测 WebView2 运行时</li>
+              <li>应用内可检查更新（跟随 Releases）</li>
+            </ul>
+          </div>
+          <div class="dl-actions">
             <a
+              class="btn btn-primary btn-lg"
+              id="btn-download"
               href="https://github.com/lizhihufa/gittoos/releases/latest"
               target="_blank"
               rel="noopener noreferrer"
-              >GitHub Releases</a
             >
-            <a
-              href="https://gitee.com/lizhihufa/gittoos/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-              >Gitee Releases</a
-            >
-            <a
-              href="https://github.com/lizhihufa/gittoos/blob/main/EULA.txt"
-              target="_blank"
-              rel="noopener noreferrer"
-              >许可协议</a
-            >
+              下载最新版
+              <small id="dl-version">v0.1.5</small>
+            </a>
+            <p class="asset-name" id="dl-asset">正在解析安装包…</p>
+            <div class="download-links">
+              <a
+                href="https://github.com/lizhihufa/gittoos/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                >GitHub Releases</a
+              >
+              <a
+                href="https://gitee.com/lizhihufa/gittoos/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+                >Gitee Releases</a
+              >
+              <a
+                href="https://github.com/lizhihufa/gittoos/blob/main/EULA.txt"
+                target="_blank"
+                rel="noopener noreferrer"
+                >许可协议</a
+              >
+            </div>
+            <p class="hint" id="dl-hint">
+              优先 <code>*-setup-light.exe</code>。直链失败时请到 Releases 页手动下载。
+            </p>
           </div>
-          <p class="hint" id="dl-hint">
-            优先推荐轻量安装包（<code>*-setup-light.exe</code>）。若直链未解析到，请到
-            Releases 页手动下载。
-          </p>
+        </div>
+      </section>
+
+      <section class="faq" id="faq">
+        <div class="section-head">
+          <p class="eyebrow">常见问题</p>
+          <h2>开始前先看这几句</h2>
+        </div>
+        <div class="faq-list">
+          <details open>
+            <summary>青枝收费吗？</summary>
+            <p>
+              个人学习、研究与非商业用途免费。商业使用需获得作者书面许可，详见
+              EULA。
+            </p>
+          </details>
+          <details>
+            <summary>能不能同时登录 GitHub 和 Gitee？</summary>
+            <p>
+              不能。同一时间只保留一个平台登录，切换时会退出另一个，避免凭据混用。
+            </p>
+          </details>
+          <details>
+            <summary>官网和安装包在哪里更新？</summary>
+            <p>
+              安装包发布在 GitHub / Gitee Releases。本站由仓库
+              <code>docs/</code> 通过 GitHub Pages 部署，推送后即可更新页面。
+            </p>
+          </details>
+          <details>
+            <summary>支持 macOS / Linux 吗？</summary>
+            <p>
+              当前主推 Windows x64 安装包；Linux 打包目标存在于工程配置中，以
+              Releases 实际附件为准。
+            </p>
+          </details>
         </div>
       </section>
     </main>
 
     <footer class="foot">
-      <div>
-        <strong>青枝</strong>
-        <span>理智护发 · 非商业许可</span>
+      <div class="foot-brand">
+        <img src="./assets/icon.png" width="36" height="36" alt="" />
+        <div>
+          <strong>青枝</strong>
+          <span>理智护发 · 非商业许可</span>
+        </div>
       </div>
-      <div class="foot-links">
-        <a
-          href="https://github.com/lizhihufa/gittoos"
-          target="_blank"
-          rel="noopener noreferrer"
-          >GitHub</a
-        >
-        <a
-          href="https://gitee.com/lizhihufa/gittoos"
-          target="_blank"
-          rel="noopener noreferrer"
-          >Gitee</a
-        >
+      <div class="foot-cols">
+        <div>
+          <em>产品</em>
+          <a href="#workflow">流程</a>
+          <a href="#capabilities">能力</a>
+          <a href="#download">下载</a>
+        </div>
+        <div>
+          <em>仓库</em>
+          <a
+            href="https://github.com/lizhihufa/gittoos"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+          <a
+            href="https://gitee.com/lizhihufa/gittoos"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Gitee</a
+          >
+          <a
+            href="https://github.com/lizhihufa/gittoos/blob/main/EULA.txt"
+            target="_blank"
+            rel="noopener noreferrer"
+            >许可</a
+          >
+        </div>
       </div>
+      <p class="foot-note">© <span id="year"></span> 青枝 · Made for local Git days</p>
     </footer>
 
     <script src="./site.js"></script>
