@@ -100,7 +100,7 @@ export function useAuthBootstrap(opts: {
       try {
         if (!silent) {
           setUpdateBusy(true);
-          setNotice("正在检查更新…");
+          setNotice(i18n(locale, "about.checkingUpdate"));
         }
         const info = await api.checkAppUpdate(
           ver,
@@ -112,8 +112,14 @@ export function useAuthBootstrap(opts: {
         if (!silent) {
           setNotice(
             info.updateAvailable
-              ? `发现新版本 v${info.latestVersion}`
-              : `已是最新版本 v${info.currentVersion}`,
+              ? i18n(locale, "about.foundVersion").replace(
+                  "{version}",
+                  info.latestVersion,
+                )
+              : i18n(locale, "about.alreadyLatest").replace(
+                  "{version}",
+                  info.currentVersion,
+                ),
           );
         }
         return info;
@@ -124,7 +130,7 @@ export function useAuthBootstrap(opts: {
         if (!silent) setUpdateBusy(false);
       }
     },
-    [appVersion, setError, setNotice, setUpdateBusy, setUpdateInfo],
+    [appVersion, locale, setError, setNotice, setUpdateBusy, setUpdateInfo],
   );
 
   useEffect(() => {

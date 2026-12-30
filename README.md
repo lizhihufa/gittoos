@@ -98,12 +98,15 @@ npm run tauri:build:win
 npm run tauri:build:linux   # 需在 Linux / WSL 环境
 ```
 
-产物位置：
+产物位置（统一同步到仓库根目录 `release/`）：
 
 | 平台 | 路径示例 |
 |------|----------|
-| Windows | `src-tauri/target/release/bundle/nsis/qingzhi_<版本>_x64-setup.exe` |
-| Linux | `src-tauri/target/release/bundle/deb/qingzhi_<版本>_amd64.deb` |
+| Windows 便携版 | `release/qingzhi_<版本>_x64-setup-light.exe` |
+| Windows 完整版 | `release/qingzhi_<版本>_x64-setup-full.exe` |
+| Linux | `release/qingzhi_<版本>_amd64.deb` |
+
+中间产物仍在 `src-tauri/target/release/bundle/`；打包脚本 / 打包工具会复制到 `release/`。
 
 ### 升级安装
 

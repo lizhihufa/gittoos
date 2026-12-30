@@ -1492,7 +1492,7 @@ export default function App() {
         const pushText = await api.push(repoPath, false, null, giteeRemote);
         const triggerText = await api.triggerReverseActionsMirror(repoPath);
         return `${pushText}\n——\n${triggerText}`;
-      }, "正在同步推送并触发 Actions…");
+      }, i18n(prefs.locale || "zh-CN", "mirror.syncingActions"));
       return;
     }
     // 应用内：按设置方向先推源平台，再同步到目标平台（后端会确保目标 remote）
@@ -1509,8 +1509,8 @@ export default function App() {
               : mirrorSource,
         ),
       mirrorDirection === "github-to-gitee"
-        ? "正在镜像同步：GitHub → Gitee…"
-        : "正在镜像同步：Gitee → GitHub…",
+        ? i18n(prefs.locale || "zh-CN", "mirror.syncingGhGe")
+        : i18n(prefs.locale || "zh-CN", "mirror.syncingGeGh"),
     );
   }
 
@@ -1550,22 +1550,14 @@ export default function App() {
 
   function applyAccount(status: ProviderStatus) {
     const key = (status.provider === "gitee" ? "gitee" : "github") as AuthProvider;
-    const other = (key === "github" ? "gitee" : "github") as AuthProvider;
-    setAccounts((prev) => {
-      const base = prev ?? {
-        github: emptyProvider("github"),
-        gitee: emptyProvider("gitee"),
-      };
-      // Exclusive login: signing into one platform clears the other in UI.
-      if (status.loggedIn) {
-        return {
-          ...base,
-          [key]: status,
-          [other]: emptyProvider(other),
-        };
-      }
-      return { ...base, [key]: status };
-    });
+    setAccounts((prev) =>
+      prev
+        ? { ...prev, [key]: status }
+        : {
+            github: key === "github" ? status : emptyProvider("github"),
+            gitee: key === "gitee" ? status : emptyProvider("gitee"),
+          },
+    );
     setDrafts((prev) => ({
       ...prev,
       [key]: { ...prev[key], token: "" },
@@ -1712,15 +1704,6 @@ export default function App() {
     }));
   }
 
-  function exclusiveLoginNotice(provider: AuthProvider, login: string, prefix: string) {
-    const other = provider === "github" ? "gitee" : "github";
-    const otherWasIn = Boolean(accounts?.[other]?.loggedIn);
-    const otherLabel = other === "github" ? "GitHub" : "Gitee";
-    return otherWasIn
-      ? `${prefix}${login}（已自动退出 ${otherLabel}）`
-      : `${prefix}${login}`;
-  }
-
   async function loginWithGitManager(provider: AuthProvider) {
     setBusy(true);
     setError(null);
@@ -1732,13 +1715,12 @@ export default function App() {
     );
     try {
       const status = await api.authManagerLogin(provider);
-      const notice = exclusiveLoginNotice(provider, status.login, "已通过 Git 登录：");
       applyAccount(status);
       setAddingAccount(false);
       setSessionWarnings((prev) =>
         prev.filter((p) => p !== (provider === "github" ? "GitHub" : "Gitee")),
       );
-      setNotice(notice);
+      setNotice(`已通过 Git 登录：${status.login}`);
     } catch (e) {
       setNotice(null);
       setError(failureLine(e));
@@ -1774,13 +1756,12 @@ export default function App() {
       await openUrl(begin.authUrl);
       setNotice("请在浏览器完成授权，返回本窗口等待…");
       const status = await api.authFinishBrowser(provider);
-      const notice = exclusiveLoginNotice(provider, status.login, "已通过浏览器登录：");
       applyAccount(status);
       setAddingAccount(false);
       setSessionWarnings((prev) =>
         prev.filter((p) => p !== (provider === "github" ? "GitHub" : "Gitee")),
       );
-      setNotice(notice);
+      setNotice(`已通过浏览器登录：${status.login}`);
     } catch (e) {
       setNotice(null);
       setError(failureLine(e));
@@ -1819,15 +1800,10 @@ export default function App() {
               stopDevicePoll();
               setDeviceFlow(null);
               setDeviceStatus("");
-              const notice = exclusiveLoginNotice(
-                "github",
-                result.account.login,
-                "已通过设备码登录：",
-              );
               applyAccount(result.account);
               setAddingAccount(false);
               setSessionWarnings((prev) => prev.filter((p) => p !== "GitHub"));
-              setNotice(notice);
+              setNotice(`已通过设备码登录：${result.account.login}`);
               return;
             }
             const nextInterval =
@@ -1881,14 +1857,13 @@ export default function App() {
     setAuthHint(null);
     try {
       const status = await api.authLoginToken(provider, token);
-      const notice = exclusiveLoginNotice(provider, status.login, "已登录 ");
       applyAccount(status);
       updateDraft(provider, { token: "" });
       setAddingAccount(false);
       setSessionWarnings((prev) =>
         prev.filter((p) => p !== (provider === "github" ? "GitHub" : "Gitee")),
       );
-      setNotice(notice);
+      setNotice(`已登录 ${status.login}`);
     } catch (e) {
       setError(failureLine(e));
       setAuthHint(provider);

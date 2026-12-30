@@ -638,6 +638,24 @@ export const api = {
     }),
   wikiWebUrl: (platform: string, owner: string, repo: string) =>
     invoke<string>("wiki_web_url", { platform, owner, repo }),
+  wikiMirrorPush: (
+    repoPath: string,
+    sourcePlatform: string,
+    sourceOwner: string,
+    sourceRepo: string,
+    targetPlatform: string,
+    targetOwner: string,
+    targetRepo: string,
+  ) =>
+    invoke<string>("wiki_mirror_push", {
+      repoPath,
+      sourcePlatform,
+      sourceOwner,
+      sourceRepo,
+      targetPlatform,
+      targetOwner,
+      targetRepo,
+    }),
   githubPagesStatus: (owner: string, repo: string) =>
     invoke<import("./types").GithubPagesStatus>("github_pages_status", {
       owner,

@@ -2569,6 +2569,33 @@ async fn wiki_web_url(
 }
 
 #[tauri::command]
+async fn wiki_mirror_push(
+    app: AppHandle,
+    repo_path: String,
+    source_platform: String,
+    source_owner: String,
+    source_repo: String,
+    target_platform: String,
+    target_owner: String,
+    target_repo: String,
+) -> Result<String, String> {
+    permissions::require(&app, "wiki")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        wiki::wiki_mirror_push(
+            &repo_path,
+            &source_platform,
+            &source_owner,
+            &source_repo,
+            &target_platform,
+            &target_owner,
+            &target_repo,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn github_pages_status(
     owner: String,
     repo: String,
@@ -3303,6 +3330,7 @@ pub fn run() {
             wiki_init,
             wiki_commit_push,
             wiki_web_url,
+            wiki_mirror_push,
             github_pages_status,
             github_pages_enable,
             github_pages_disable,

@@ -54,6 +54,9 @@ let pumpActive = false;
 
 const TARGET_DIR = path.join(ROOT, "src-tauri", "target");
 const NSIS_DIR = path.join(TARGET_DIR, "release", "bundle", "nsis");
+const DEB_DIR = path.join(TARGET_DIR, "release", "bundle", "deb");
+/** Finished installers for humans / upload — project root `release/`. */
+const RELEASE_DIR = path.join(ROOT, "release");
 const DIST_DIR = path.join(ROOT, "dist");
 const NODE_MODULES = path.join(ROOT, "node_modules");
 const HISTORY_DIR = path.join(ROOT, "历史版本");
@@ -769,12 +772,46 @@ function pickNsisArtifact(files, version, predicate) {
   );
 }
 
+function isInstallerFileName(name) {
+  const n = String(name || "");
+  return (
+    /-setup(?:-(?:light|full))?\.exe$/i.test(n) || /\.deb$/i.test(n)
+  );
+}
+
+/** Copy finished installers from Tauri bundle dirs into root `release/`. */
+function syncInstallersToReleaseDir() {
+  fs.mkdirSync(RELEASE_DIR, { recursive: true });
+  /** @type {string[]} */
+  const copied = [];
+  const sources = [
+    {
+      dir: NSIS_DIR,
+      test: (f) => /-setup(?:-(?:light|full))?\.exe$/i.test(f),
+    },
+    {
+      dir: DEB_DIR,
+      test: (f) => f.toLowerCase().endsWith(".deb"),
+    },
+  ];
+  for (const src of sources) {
+    if (!fs.existsSync(src.dir)) continue;
+    for (const file of listBundleFiles(src.dir, src.test)) {
+      const dest = path.join(RELEASE_DIR, file.name);
+      fs.copyFileSync(file.path, dest);
+      copied.push(file.name);
+    }
+  }
+  return copied;
+}
+
 function findArtifacts(version, target) {
-  const bundleRoot = path.join(ROOT, "src-tauri", "target", "release", "bundle");
+  // Prefer files already mirrored into root release/; refresh from bundle first.
+  syncInstallersToReleaseDir();
   const items = [];
 
   if (target === "win" || target === "both") {
-    const nsis = listBundleFiles(path.join(bundleRoot, "nsis"), (f) =>
+    const nsis = listBundleFiles(RELEASE_DIR, (f) =>
       /-setup(?:-(?:light|full))?\.exe$/i.test(f),
     );
     const light = pickNsisArtifact(nsis, version, (n) => isTaggedSetup(n, "light"));
@@ -788,7 +825,7 @@ function findArtifacts(version, target) {
   }
 
   if (target === "linux" || target === "both") {
-    const deb = listBundleFiles(path.join(bundleRoot, "deb"), (f) =>
+    const deb = listBundleFiles(RELEASE_DIR, (f) =>
       f.toLowerCase().endsWith(".deb"),
     );
     const preferred = deb.find((f) => f.name.toLowerCase().includes("qingzhi"));
@@ -881,9 +918,12 @@ function promoteWinArtifact(variant, version) {
     if (fs.existsSync(taggedPath)) fs.rmSync(taggedPath, { force: true });
     fs.renameSync(preferred.path, taggedPath);
   }
+  fs.mkdirSync(RELEASE_DIR, { recursive: true });
+  const releasePath = path.join(RELEASE_DIR, taggedName);
+  fs.copyFileSync(taggedPath, releasePath);
   return {
     name: taggedName,
-    path: taggedPath,
+    path: releasePath,
     kind: variant === "light" ? "windows-nsis-light" : "windows-nsis-full",
     mtime: Date.now(),
   };
@@ -1259,6 +1299,10 @@ async function startBuild(target, winVariantRaw) {
     }
   }
 
+  const synced = syncInstallersToReleaseDir();
+  if (synced.length) {
+    emitLog(`# 安装包已同步到 release/：${synced.join("、")}\n`);
+  }
   const artifacts = findArtifacts(version, platform);
   const installer =
     artifacts.find((a) => a.kind === "windows-nsis-light") ||
@@ -1281,8 +1325,8 @@ async function startBuild(target, winVariantRaw) {
     progress: 100,
     ok: true,
     message: dur
-      ? `打包完成（${label}）· 用时 ${dur}`
-      : `打包完成（${label}）`,
+      ? `打包完成（${label}）· 用时 ${dur} · 输出 release/`
+      : `打包完成（${label}）· 输出 release/`,
     installer: installer
       ? { name: installer.name, path: installer.path, kind: installer.kind }
       : null,
@@ -1299,7 +1343,8 @@ async function startBuild(target, winVariantRaw) {
 function listSetupCandidates() {
   /** @type {{ name: string, path: string, mtime: number, size: number, sizeLabel: string }[]} */
   const items = [];
-  const dirs = [NSIS_DIR, HISTORY_DIR];
+  syncInstallersToReleaseDir();
+  const dirs = [RELEASE_DIR, NSIS_DIR, HISTORY_DIR];
   for (const dir of dirs) {
     if (!fs.existsSync(dir)) continue;
     const stack = [dir];
@@ -1390,10 +1435,9 @@ function collectPublishables(versionRaw) {
   /** @type {{ label: string, kind: string, name: string, path: string, sizeLabel: string, version: string }[]} */
   const items = [];
 
-  if (fs.existsSync(NSIS_DIR)) {
-    for (const f of listBundleFiles(NSIS_DIR, (n) =>
-      /-setup(?:-(?:light|full))?\.exe$/i.test(n),
-    )) {
+  syncInstallersToReleaseDir();
+  if (fs.existsSync(RELEASE_DIR)) {
+    for (const f of listBundleFiles(RELEASE_DIR, isInstallerFileName)) {
       const kind = guessKindFromName(f.name);
       const prefer =
         !version ||
@@ -1403,25 +1447,6 @@ function collectPublishables(versionRaw) {
       items.push({
         label: packageLabel(kind),
         kind,
-        name: f.name,
-        path: f.path,
-        sizeLabel: formatBytes(fs.statSync(f.path).size),
-        version,
-      });
-    }
-  }
-
-  const debDir = path.join(ROOT, "src-tauri", "target", "release", "bundle", "deb");
-  if (fs.existsSync(debDir)) {
-    for (const f of listBundleFiles(debDir, (n) => n.toLowerCase().endsWith(".deb"))) {
-      const prefer =
-        !version ||
-        f.name.includes(version) ||
-        /qingzhi|青枝/i.test(f.name);
-      if (!prefer && version) continue;
-      items.push({
-        label: packageLabel("linux-deb"),
-        kind: "linux-deb",
         name: f.name,
         path: f.path,
         sizeLabel: formatBytes(fs.statSync(f.path).size),
@@ -1853,10 +1878,9 @@ const server = http.createServer(async (req, res) => {
         target = fs.existsSync(p) && fs.statSync(p).isDirectory()
           ? p
           : path.dirname(p);
-      } else if (body.kind === "linux") {
-        target = path.join(ROOT, "src-tauri", "target", "release", "bundle");
       } else {
-        target = path.join(ROOT, "src-tauri", "target", "release", "bundle", "nsis");
+        // Default: root release/ where finished installers are collected.
+        target = RELEASE_DIR;
       }
       if (!fs.existsSync(target)) {
         fs.mkdirSync(target, { recursive: true });

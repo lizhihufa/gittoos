@@ -344,7 +344,7 @@
           <button type="button" class="danger" id="clean">清理缓存</button>
         </div>
         <p class="disk-note">
-          删除 <code>src-tauri/target</code> 与 <code>dist</code>。源码和已生成的安装包目录若仍在 bundle 下会一并清掉；下次需完整重编译。
+          删除 <code>src-tauri/target</code> 与 <code>dist</code>。根目录 <code>release/</code> 里的安装包不会被清掉；下次需完整重编译。
         </p>
       </section>
 
@@ -518,7 +518,7 @@
       const jobLogs = new Map();
 
       const HINTS = {
-        win: "仅 Windows：按下方包类型生成 NSIS 安装包。",
+        win: "仅 Windows：按下方包类型生成 NSIS 安装包，完成后复制到根目录 release/。",
         linux:
           "仅 Linux：经 WSL Ubuntu 生成 qingzhi_*.deb（apt 安装）。需 WSL 内已装 Rust、Node，以及 libwebkit2gtk 等依赖。",
         both: "一键：先打 Windows（按包类型），再经 WSL 打 Linux（qingzhi_*.deb）。若 Linux 失败，已生成的 Windows 包仍保留。",

@@ -367,9 +367,10 @@ export function SettingsBehaviorPage({
       </div>
 
       <div className="settings-card">
-        <h5>Release 仓库</h5>
+        <h5>托管仓库</h5>
         <p className="muted small">
-          Release 页可切换 GitHub / Gitee。留空则从远程自动识别。青枝「检查更新」仍固定为{" "}
+          供 Release、Wiki、协作与 GitHub Pages 共用。留空则从远程自动识别；Pages
+          仅使用下方 GitHub 目标。青枝「检查更新」仍固定为{" "}
           {updateRepoOwner}/{updateRepoName}。
         </p>
         <label className="settings-field">

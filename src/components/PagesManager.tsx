@@ -214,6 +214,7 @@ export function PagesManager(props: Props) {
       {!hasTarget && (
         <div className="pages-empty">
           <p>{i18n(loc, "pages.needRepo")}</p>
+          <p className="muted small">{i18n(loc, "pages.githubOnly")}</p>
           {props.onConfigureRepo && (
             <button
               type="button"

@@ -203,13 +203,13 @@ export function WindowChrome({
             disabled={updateBusy}
             aria-label={
               updateAvailable
-                ? "有新版本可用"
-                : "检查更新"
+                ? i18n(loc, "chrome.updateAvailable")
+                : i18n(loc, "chrome.checkUpdate")
             }
             title={
               updateAvailable
-                ? "有新版本，点击查看"
-                : "检查是否有更新"
+                ? i18n(loc, "chrome.updateTitle")
+                : i18n(loc, "chrome.checkUpdateTitle")
             }
             onClick={() => {
               if (updateAvailable) onUpdateClick?.();

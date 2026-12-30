@@ -361,20 +361,6 @@ function ProviderAuth(props: {
             {account?.usingBuiltinOauth ? i18n(locale, "auth.builtinClient") : ""}
             .
           </p>
-          {(() => {
-            const other = provider === "github" ? "gitee" : "github";
-            const otherStatus = accounts?.[other];
-            if (!otherStatus?.loggedIn) return null;
-            const targetLabel = label;
-            const otherLabel = other === "github" ? "GitHub" : "Gitee";
-            return (
-              <p className="auth-exclusive-hint">
-                {i18n(locale, "auth.exclusiveHint")
-                  .replace("{target}", targetLabel)
-                  .replace("{other}", otherLabel)}
-              </p>
-            );
-          })()}
 
           <div className="auth-method-list" role="group" aria-label={i18n(locale, "auth.methods")}>
             <button

@@ -54,6 +54,13 @@ export function WikiManager(props: Props) {
   const owner = isGitee ? props.giteeOwner : props.owner;
   const repo = isGitee ? props.giteeRepo : props.repo;
   const loggedIn = isGitee ? props.giteeLoggedIn : props.githubLoggedIn;
+  const otherPlatform = isGitee ? "github" : "gitee";
+  const otherHostLabel = isGitee ? "GitHub" : "Gitee";
+  const otherOwner = isGitee ? props.owner : props.giteeOwner;
+  const otherRepo = isGitee ? props.repo : props.giteeRepo;
+  const otherLoggedIn = isGitee ? props.githubLoggedIn : props.giteeLoggedIn;
+  const canSyncOther =
+    Boolean(otherOwner.trim() && otherRepo.trim()) && otherLoggedIn;
   const repoPath = props.repoPath?.trim() || "";
   const hasLocal = Boolean(repoPath);
   const hasTarget = Boolean(hasLocal && owner && repo);
@@ -85,6 +92,7 @@ export function WikiManager(props: Props) {
     }
   });
   const [loading, setLoading] = useState(false);
+  const [syncOther, setSyncOther] = useState(false);
   const [newPageName, setNewPageName] = useState("");
   const [viewMode, setViewMode] = useState<WikiViewMode>("preview");
   const [graphBusy, setGraphBusy] = useState(false);
@@ -208,9 +216,9 @@ export function WikiManager(props: Props) {
 
   async function confirmDiscardBodyIfNeeded(): Promise<boolean> {
     if (!draftDirty) return true;
-    return confirmAction("当前正文有未保存修改，切换将丢弃。继续？", {
-      title: "切换页面",
-      confirmLabel: "丢弃并切换",
+    return confirmAction(i18n(loc, "wiki.discardBody"), {
+      title: i18n(loc, "wiki.discardTitle"),
+      confirmLabel: i18n(loc, "wiki.discardConfirm"),
       danger: true,
     });
   }
@@ -389,10 +397,48 @@ export function WikiManager(props: Props) {
           `Update ${parts.join(" / ")}`,
         );
       }
+
+      let syncNote = "";
+      if (syncOther && canSyncOther) {
+        props.onNotice(
+          i18n(loc, "wiki.syncingOther").replace("{platform}", otherHostLabel),
+        );
+        try {
+          const msg = await api.wikiMirrorPush(
+            repoPath,
+            props.platform,
+            owner,
+            repo,
+            otherPlatform,
+            otherOwner.trim(),
+            otherRepo.trim(),
+          );
+          syncNote = `；${msg}`;
+        } catch (syncErr) {
+          props.onError(
+            `${i18n(loc, "wiki.primaryOkSyncFail").replace("{platform}", otherHostLabel)}：${failureLine(syncErr)}`,
+          );
+          props.onNotice(i18n(loc, "wiki.saved"));
+          const list = await api.wikiListPages(
+            repoPath,
+            props.platform,
+            owner,
+            repo,
+          );
+          setPages(list);
+          const st = await api.wikiStatus(repoPath, props.platform, owner, repo);
+          setStatus(st);
+          setDraftDirty(false);
+          setSidebarDirty(false);
+          setFooterDirty(false);
+          return;
+        }
+      }
+
       setDraftDirty(false);
       setSidebarDirty(false);
       setFooterDirty(false);
-      props.onNotice(i18n(loc, "wiki.saved"));
+      props.onNotice(`${i18n(loc, "wiki.saved")}${syncNote}`);
       const list = await api.wikiListPages(repoPath, props.platform, owner, repo);
       setPages(list);
       const st = await api.wikiStatus(repoPath, props.platform, owner, repo);
@@ -603,12 +649,36 @@ export function WikiManager(props: Props) {
                   loc,
                   isGitee ? "wiki.noGiteeRepo" : "wiki.noGithubRepo",
                 )
-              : `${owner}/${repo} · .wiki/${
+              : `${owner}/${repo} · .wiki/${isGitee ? "gitee" : "github"}${
                   status?.cloned
                     ? ` · ${status.pageCount} 页${status.dirty ? " · 有未推送" : ""}`
                     : ` · ${i18n(loc, "wiki.notSynced")}`
                 }${!loggedIn ? ` · ${i18n(loc, "wiki.needLoginHint")}` : ""}`}
         </span>
+        <label
+          className={`release-sync-other${canSyncOther ? "" : " is-disabled"}`}
+          title={
+            canSyncOther
+              ? i18n(loc, "wiki.syncOtherHint").replace(
+                  "{platform}",
+                  otherHostLabel,
+                )
+              : i18n(loc, "wiki.syncOtherNeed").replace(
+                  "{platform}",
+                  otherHostLabel,
+                )
+          }
+        >
+          <input
+            type="checkbox"
+            checked={syncOther && canSyncOther}
+            disabled={props.busy || !canSyncOther}
+            onChange={(e) => setSyncOther(e.target.checked)}
+          />
+          <span>
+            {i18n(loc, "wiki.syncOther").replace("{platform}", otherHostLabel)}
+          </span>
+        </label>
         {!hasTarget && props.onConfigureRepo ? (
           <button
             type="button"

@@ -104,6 +104,15 @@ function releaseCacheKey(
   return `${platform}:${owner.trim()}/${repo.trim()}`.toLowerCase();
 }
 
+function invalidateReleaseCache(
+  platform: ReleasePlatform,
+  owner: string,
+  repo: string,
+) {
+  if (!owner.trim() || !repo.trim()) return;
+  releaseListCache.delete(releaseCacheKey(platform, owner, repo));
+}
+
 export function ReleaseManager(props: Props) {
   const loc = props.locale || "zh-CN";
   const isGitee = props.platform === "gitee";
@@ -111,6 +120,12 @@ export function ReleaseManager(props: Props) {
   const repo = isGitee ? props.giteeRepo : props.repo;
   const loggedIn = isGitee ? props.giteeLoggedIn : props.githubLoggedIn;
   const hostLabel = isGitee ? "Gitee" : "GitHub";
+  const otherHostLabel = isGitee ? "GitHub" : "Gitee";
+  const otherOwner = isGitee ? props.owner : props.giteeOwner;
+  const otherRepo = isGitee ? props.repo : props.giteeRepo;
+  const otherLoggedIn = isGitee ? props.githubLoggedIn : props.giteeLoggedIn;
+  const canSyncOther =
+    Boolean(otherOwner.trim() && otherRepo.trim()) && otherLoggedIn;
   const featureAllowed = props.featureAllowed !== false;
   const bootCache =
     owner.trim() && repo.trim()
@@ -120,6 +135,7 @@ export function ReleaseManager(props: Props) {
   const [items, setItems] = useState<ReleaseItem[]>(() => bootCache ?? []);
   const [loading, setLoading] = useState(() => !bootCache);
   const [listReady, setListReady] = useState(() => Boolean(bootCache));
+  const [listError, setListError] = useState<string | null>(null);
   const [loadPct, setLoadPct] = useState(() => (bootCache ? 100 : 8));
   const [filePath, setFilePath] = useState("");
   const [tag, setTag] = useState("");
@@ -128,6 +144,8 @@ export function ReleaseManager(props: Props) {
   const [titleTouched, setTitleTouched] = useState(false);
   const [notes, setNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
+  /** Also publish/upsert to the other hosting platform after the primary succeeds. */
+  const [syncOther, setSyncOther] = useState(false);
   /** Currently selected Release for update-in-place (from list click / matched tag). */
   const [activeReleaseId, setActiveReleaseId] = useState<number | null>(null);
   /** Tag whose notes body was last seeded into the editor. */
@@ -192,6 +210,7 @@ export function ReleaseManager(props: Props) {
     setActiveReleaseId(null);
     const key = releaseCacheKey(props.platform, owner, repo);
     const cached = owner.trim() && repo.trim() ? releaseListCache.get(key) : undefined;
+    setListError(null);
     if (cached) {
       setItems(cached);
       setListReady(true);
@@ -255,6 +274,7 @@ export function ReleaseManager(props: Props) {
     async (opts?: { promptLogin?: boolean; force?: boolean }) => {
       if (!owner.trim() || !repo.trim()) {
         setItems([]);
+        setListError(null);
         setLoading(false);
         setListReady(true);
         setLoadPct(100);
@@ -262,27 +282,24 @@ export function ReleaseManager(props: Props) {
       }
       if (!featureAllowed) {
         setItems([]);
+        setListError(null);
         setLoading(false);
         setListReady(true);
         setLoadPct(100);
         if (opts?.promptLogin) props.onFeatureDenied?.();
         return;
       }
-      if (!loggedIn) {
-        setItems([]);
-        setLoading(false);
-        setListReady(true);
-        setLoadPct(100);
-        if (opts?.promptLogin) {
-          props.onOpenAuth(isGitee ? "gitee" : "github");
-        }
-        return;
+      // Listing works without login for public repos; only prompt when user
+      // explicitly refreshes while signed out (upload/delete still need auth).
+      if (!loggedIn && opts?.promptLogin) {
+        props.onOpenAuth(isGitee ? "gitee" : "github");
       }
       const key = releaseCacheKey(props.platform, owner, repo);
       if (!opts?.force) {
         const cached = releaseListCache.get(key);
         if (cached) {
           setItems(cached);
+          setListError(null);
           setLoading(false);
           setListReady(true);
           setLoadPct(100);
@@ -290,6 +307,7 @@ export function ReleaseManager(props: Props) {
         }
       }
       setLoading(true);
+      setListError(null);
       setLoadPct((p) => (p < 12 ? 12 : Math.min(p, 40)));
       onError(null);
       try {
@@ -298,9 +316,13 @@ export function ReleaseManager(props: Props) {
           : await api.listGithubReleases(owner, repo, 20);
         releaseListCache.set(key, list);
         setItems(list);
+        setListError(null);
         setLoadPct(100);
       } catch (e) {
-        onError(failureLine(e));
+        const msg = failureLine(e);
+        setListError(msg);
+        setItems([]);
+        onError(msg);
       } finally {
         setLoading(false);
         setListReady(true);
@@ -357,7 +379,7 @@ export function ReleaseManager(props: Props) {
       filters: [
         {
           name: i18n(loc, "release.fileFilter"),
-          extensions: ["exe", "zip", "msi", "7z"],
+          extensions: ["exe", "zip", "msi", "7z", "deb"],
         },
       ],
       title: i18n(loc, "release.pickTitle"),
@@ -385,8 +407,13 @@ export function ReleaseManager(props: Props) {
     const tagName = normalizeTag(tag, props.defaultTag);
     const releaseTitle =
       stripVersionSuffix(title.trim() || tagName, tagName) || tagName;
+    const willSync = syncOther && canSyncOther;
     const ok = await confirmAction(
-      `${i18n(loc, "release.uploadTo")} ${owner}/${repo}\n${i18n(loc, "release.title")}: ${releaseTitle}\nTag：${tagName}\n${i18n(loc, "release.file")}: ${fileName(filePath)}\n${i18n(loc, "release.autoCreate")}`,
+      `${i18n(loc, "release.uploadTo")} ${owner}/${repo}\n${i18n(loc, "release.title")}: ${releaseTitle}\nTag：${tagName}\n${i18n(loc, "release.file")}: ${fileName(filePath)}\n${i18n(loc, "release.autoCreate")}${
+        willSync
+          ? `\n${i18n(loc, "release.syncOtherConfirm").replace("{platform}", otherHostLabel)}`
+          : ""
+      }`,
       {
         title: i18n(loc, "release.uploadConfirm"),
         confirmLabel: i18n(loc, "release.upload"),
@@ -401,27 +428,60 @@ export function ReleaseManager(props: Props) {
         : i18n(loc, "release.uploadingGithub"),
     );
     try {
+      const payload = {
+        filePath,
+        tag: tagName,
+        title: releaseTitle,
+        notes: notes.trim() || undefined,
+        owner,
+        repo,
+      };
       const result = isGitee
-        ? await api.publishGiteeRelease({
+        ? await api.publishGiteeRelease(payload)
+        : await api.publishGithubRelease(payload);
+
+      let syncNote = "";
+      if (willSync) {
+        props.onNotice(
+          i18n(loc, "release.syncingOther").replace("{platform}", otherHostLabel),
+        );
+        try {
+          const syncPayload = {
             filePath,
             tag: tagName,
             title: releaseTitle,
             notes: notes.trim() || undefined,
-            owner,
-            repo,
-          })
-        : await api.publishGithubRelease({
-            filePath,
-            tag: tagName,
-            title: releaseTitle,
-            notes: notes.trim() || undefined,
-            owner,
-            repo,
-          });
+            owner: otherOwner.trim(),
+            repo: otherRepo.trim(),
+          };
+          const synced = isGitee
+            ? await api.publishGithubRelease(syncPayload)
+            : await api.publishGiteeRelease(syncPayload);
+          syncNote = `；${otherHostLabel} ${synced.assetName}`;
+        } catch (syncErr) {
+          props.onError(
+            `${i18n(loc, "release.primaryOkSyncFail").replace("{platform}", otherHostLabel)}：${failureLine(syncErr)}`,
+          );
+          props.onNotice(
+            `${i18n(loc, "release.uploaded")} ${result.assetName} → ${result.tagName}`,
+          );
+          setFilePath("");
+          invalidateReleaseCache(props.platform, owner, repo);
+          await refresh({ force: true });
+          return;
+        }
+        invalidateReleaseCache(
+          isGitee ? "github" : "gitee",
+          otherOwner,
+          otherRepo,
+        );
+      }
+
       props.onNotice(
-        `${i18n(loc, "release.uploaded")} ${result.assetName} → ${result.tagName}`,
+        `${i18n(loc, "release.uploaded")} ${result.assetName} → ${result.tagName}${syncNote}`,
       );
       setFilePath("");
+      invalidateReleaseCache(props.platform, owner, repo);
       await refresh({ force: true });
     } catch (e) {
       props.onNotice(null);
@@ -529,6 +589,7 @@ export function ReleaseManager(props: Props) {
       if (!result.created) {
         setActiveReleaseId(existing?.id ?? activeReleaseId);
       }
+
       props.onNotice(
         `${result.created ? i18n(loc, "release.notesCreated") : i18n(loc, "release.notesSaved")} → ${result.tagName}`,
       );
@@ -745,6 +806,30 @@ export function ReleaseManager(props: Props) {
                     : ""
                 }`}
         </span>
+        <label
+          className={`release-sync-other${canSyncOther ? "" : " is-disabled"}`}
+          title={
+            canSyncOther
+              ? i18n(loc, "release.syncOtherHint").replace(
+                  "{platform}",
+                  otherHostLabel,
+                )
+              : i18n(loc, "release.syncOtherNeed").replace(
+                  "{platform}",
+                  otherHostLabel,
+                )
+          }
+        >
+          <input
+            type="checkbox"
+            checked={syncOther && canSyncOther}
+            disabled={props.busy || !canSyncOther}
+            onChange={(e) => setSyncOther(e.target.checked)}
+          />
+          <span>
+            {i18n(loc, "release.syncOther").replace("{platform}", otherHostLabel)}
+          </span>
+        </label>
         {!hasTarget && props.onConfigureRepo ? (
           <button
             type="button"
@@ -848,7 +933,23 @@ export function ReleaseManager(props: Props) {
       ) : null}
 
       <ul className="record-list">
-        {items.length === 0 && !loading && (
+        {items.length === 0 && !loading && listError && (
+          <li className="pad release-list-error">
+            <p className="muted">{i18n(loc, "release.loadFailed")}</p>
+            <p className="muted small" title={listError}>
+              {listError.length > 220 ? `${listError.slice(0, 220)}…` : listError}
+            </p>
+            <button
+              type="button"
+              className="pane-btn pane-btn--soft pane-btn--sm"
+              disabled={props.busy || loading}
+              onClick={() => void refresh({ force: true })}
+            >
+              {i18n(loc, "release.retry")}
+            </button>
+          </li>
+        )}
+        {items.length === 0 && !loading && !listError && (
           <li className="muted pad">{i18n(loc, "release.empty")}</li>
         )}
         {items.map((rel) => {
@@ -905,7 +1006,10 @@ export function ReleaseManager(props: Props) {
                 </div>
               ) : (
                 rel.assets.map((asset) => (
-                  <div key={asset.id} className="stash-row release-asset-row">
+                  <div
+                    key={`${asset.id}-${asset.name}-${asset.downloadUrl}`}
+                    className="stash-row release-asset-row"
+                  >
                     <span className="release-asset-name" title={asset.name}>
                       {asset.name}
                       <span className="muted small"> {asset.sizeLabel}</span>
@@ -921,7 +1025,12 @@ export function ReleaseManager(props: Props) {
                       <button
                         type="button"
                         className="pane-btn pane-btn--danger pane-btn--sm"
-                        disabled={props.busy || !loggedIn}
+                        disabled={props.busy || !loggedIn || asset.id <= 0}
+                        title={
+                          asset.id <= 0
+                            ? i18n(loc, "release.needLoginHint")
+                            : undefined
+                        }
                         onClick={() =>
                           void removeAsset(rel, asset.id, asset.name)
                         }

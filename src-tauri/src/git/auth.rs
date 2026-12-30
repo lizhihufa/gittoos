@@ -1221,65 +1221,12 @@ fn clear_system_logins(provider: Provider, logins: &[String]) {
     }
 }
 
-fn provider_has_session(store: &AuthStore, provider: Provider) -> bool {
-    active_account(provider_slot(store, provider))
-        .map(|a| !a.token.trim().is_empty())
-        .unwrap_or(false)
-}
-
-/// GitHub 与 Gitee 同时只能保留一个登录；登录 A 时清掉 B。
-fn logout_other_provider(keep: Provider) -> Result<(), GitError> {
-    let other = match keep {
-        Provider::Github => Provider::Gitee,
-        Provider::Gitee => Provider::Github,
-    };
-    let mut store = load_store()?;
-    if !provider_has_session(&store, other) {
-        return Ok(());
-    }
-    let logins = drain_provider_accounts(&mut store, other);
-    save_store(&store)?;
-    clear_system_logins(other, &logins);
-    emit_terminal(
-        "info",
-        &format!(
-            "已自动退出 {}（GitHub 与 Gitee 同一时间只能登录一个）",
-            other.label()
-        ),
-    );
-    Ok(())
-}
-
-/// 启动迁移：若两侧都已登录，保留 GitHub、退出 Gitee。
-fn enforce_exclusive_login_on_store(store: &mut AuthStore) -> Option<(Provider, Vec<String>)> {
-    let gh = provider_has_session(store, Provider::Github);
-    let ge = provider_has_session(store, Provider::Gitee);
-    if gh && ge {
-        let logins = drain_provider_accounts(store, Provider::Gitee);
-        Some((Provider::Gitee, logins))
-    } else {
-        None
-    }
-}
-
 fn persist_session(
     provider: Provider,
     token: &str,
     user: &ApiUser,
     refresh_token: Option<&str>,
     expires_in: Option<u64>,
-) -> Result<ProviderStatus, GitError> {
-    persist_session_inner(provider, token, user, refresh_token, expires_in, false)
-}
-
-/// `exclusive`: 登录成功后清掉另一平台会话（刷新 Token 时不要开）。
-fn persist_session_inner(
-    provider: Provider,
-    token: &str,
-    user: &ApiUser,
-    refresh_token: Option<&str>,
-    expires_in: Option<u64>,
-    exclusive: bool,
 ) -> Result<ProviderStatus, GitError> {
     let mut store = load_store()?;
     {
@@ -1329,22 +1276,7 @@ fn persist_session_inner(
             provider.host()
         ),
     );
-    if exclusive {
-        let _ = logout_other_provider(provider);
-    }
-    // Re-load so status reflects exclusive clear of the other side if needed.
-    let store = load_store()?;
     Ok(status_of(provider, provider_slot(&store, provider)))
-}
-
-fn persist_login_session(
-    provider: Provider,
-    token: &str,
-    user: &ApiUser,
-    refresh_token: Option<&str>,
-    expires_in: Option<u64>,
-) -> Result<ProviderStatus, GitError> {
-    persist_session_inner(provider, token, user, refresh_token, expires_in, true)
 }
 
 fn try_refresh_access_token(
@@ -1864,22 +1796,8 @@ pub fn auth_ensure_credentials() -> Result<AuthAccounts, GitError> {
     use std::sync::atomic::{AtomicBool, Ordering};
     static GITHUB_CRED_LOGGED: AtomicBool = AtomicBool::new(false);
     static GITEE_CRED_LOGGED: AtomicBool = AtomicBool::new(false);
-    static EXCLUSIVE_MIGRATED: AtomicBool = AtomicBool::new(false);
 
-    let mut store = load_store()?;
-    if !EXCLUSIVE_MIGRATED.swap(true, Ordering::Relaxed) {
-        if let Some((cleared, logins)) = enforce_exclusive_login_on_store(&mut store) {
-            save_store(&store)?;
-            clear_system_logins(cleared, &logins);
-            emit_terminal(
-                "info",
-                &format!(
-                    "已退出 {}（GitHub 与 Gitee 同一时间只能登录一个；冲突时保留 GitHub）",
-                    cleared.label()
-                ),
-            );
-        }
-    }
+    let store = load_store()?;
     for provider in [Provider::Github, Provider::Gitee] {
         if let Some(acc) = active_account(provider_slot(&store, provider)) {
             if !acc.token.is_empty() && !acc.login.is_empty() {
@@ -2251,7 +2169,7 @@ pub fn auth_browser_finish(provider_raw: &str) -> Result<ProviderStatus, GitErro
         &effective_client_secret(provider, slot),
     )?;
     let user = fetch_user(provider, &exchanged.access_token)?;
-    persist_login_session(
+    persist_session(
         provider,
         &exchanged.access_token,
         &user,
@@ -2317,7 +2235,7 @@ pub fn auth_device_poll(device_code: &str) -> Result<GithubDevicePollResult, Git
 
     if let Some(token) = body.access_token.filter(|t| !t.is_empty()) {
         let user = fetch_user(Provider::Github, &token)?;
-        let account = persist_login_session(
+        let account = persist_session(
             Provider::Github,
             &token,
             &user,
@@ -2397,7 +2315,7 @@ pub fn auth_manager_login(provider_raw: &str) -> Result<ProviderStatus, GitError
             ))
         })?;
     let user = fetch_user(provider, &token)?;
-    persist_login_session(provider, &token, &user, None, None)
+    persist_session(provider, &token, &user, None, None)
 }
 
 struct FilledCredential {
@@ -2451,7 +2369,7 @@ pub fn auth_login_token(provider_raw: &str, token: &str) -> Result<ProviderStatu
         &format!("正在用 Token 验证 {} 账号…", provider.label()),
     );
     let user = fetch_user(provider, token)?;
-    persist_login_session(provider, token, &user, None, None)
+    persist_session(provider, token, &user, None, None)
 }
 
 pub fn auth_logout(provider_raw: &str) -> Result<ProviderStatus, GitError> {

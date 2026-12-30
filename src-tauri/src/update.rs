@@ -360,7 +360,7 @@ fn installer_rank(name: &str) -> u8 {
     }
 }
 
-/// Prefer light installer whose filename version matches the Gitee tag.
+/// Prefer light installer whose filename version matches the Release tag.
 fn pick_installer_asset<'a>(
     assets: &'a [GhAsset],
     release_ver: &str,
@@ -371,7 +371,7 @@ fn pick_installer_asset<'a>(
         .collect();
     if candidates.is_empty() {
         return Err(
-            "最新 Gitee Release 里没有安装包（.exe，优先 *-setup-light.exe）".to_string(),
+            "最新 Release 里没有安装包（.exe，优先 *-setup-light.exe）".to_string(),
         );
     }
 
@@ -482,25 +482,58 @@ fn gitee_assets_as_gh(assets: &[GiteeAsset]) -> Vec<GhAsset> {
         .collect()
 }
 
-pub fn check_for_update(
+fn build_update_info(
     current_version: &str,
-    owner: Option<String>,
-    repo: Option<String>,
+    owner: &str,
+    repo: &str,
+    tag_name: &str,
+    name: String,
+    body: String,
+    html_url: String,
+    assets: &[GhAsset],
 ) -> Result<UpdateInfo, String> {
-    let owner = owner
-        .unwrap_or_else(|| DEFAULT_OWNER.to_string())
-        .trim()
-        .to_string();
-    let repo = repo
-        .unwrap_or_else(|| DEFAULT_REPO.to_string())
-        .trim()
-        .to_string();
-    if owner.is_empty() || repo.is_empty() {
-        return Err("请填写 Gitee 仓库 owner/repo".to_string());
-    }
+    let native = normalize_version(current_version);
+    let frontend = crate::hotweb::effective_frontend_version(&native);
+    let release_ver = normalize_version(tag_name);
+    let asset = pick_installer_asset(assets, &release_ver)?;
+    let shell_newer = match version_cmp(&release_ver, &native) {
+        Some(std::cmp::Ordering::Greater) => true,
+        Some(_) => false,
+        None => release_ver != native && !release_ver.is_empty(),
+    };
 
+    Ok(UpdateInfo {
+        update_available: shell_newer,
+        current_version: native,
+        latest_version: release_ver,
+        tag_name: tag_name.to_string(),
+        name,
+        body,
+        html_url,
+        asset_name: asset.name.clone(),
+        asset_url: asset.browser_download_url.clone(),
+        asset_size: asset.size,
+        owner: owner.to_string(),
+        repo: repo.to_string(),
+        channel: "installer".to_string(),
+        min_native_version: String::new(),
+        sha256: String::new(),
+        frontend_version: frontend,
+        from_version: String::new(),
+        base_sha256: String::new(),
+        result_sha256: String::new(),
+        fallback_asset_name: String::new(),
+        fallback_asset_url: String::new(),
+    })
+}
+
+fn check_update_via_gitee(
+    current_version: &str,
+    owner: &str,
+    repo: &str,
+) -> Result<UpdateInfo, String> {
     let token = optional_gitee_token();
-    let mut release = fetch_gitee_latest_release(&owner, &repo, token.as_deref())?;
+    let mut release = fetch_gitee_latest_release(owner, repo, token.as_deref())?;
 
     // Enrich attach_files when list has no real installer (or is empty).
     let needs_attach = release.assets.is_empty()
@@ -510,7 +543,7 @@ pub fn check_for_update(
             .any(|a| is_installer_candidate(&a.name));
     if needs_attach {
         if let (Some(id), Some(tok)) = (release.id, token.as_deref()) {
-            if let Ok(files) = gitee_list_attach_files(&owner, &repo, tok, id) {
+            if let Ok(files) = gitee_list_attach_files(owner, repo, tok, id) {
                 if !files.is_empty() {
                     release.assets = files
                         .into_iter()
@@ -526,49 +559,102 @@ pub fn check_for_update(
         }
     }
 
-    let native = normalize_version(current_version);
-    let frontend = crate::hotweb::effective_frontend_version(&native);
-    let release_ver = normalize_version(&release.tag_name);
-
-    // Gitee only: NSIS setup, silent (/S /UPDATE /R). Prefer light matching tag version.
-    let gh_assets = gitee_assets_as_gh(&release.assets);
-    let asset = pick_installer_asset(&gh_assets, &release_ver)?;
-    let shell_newer = match version_cmp(&release_ver, &native) {
-        Some(std::cmp::Ordering::Greater) => true,
-        Some(_) => false,
-        None => release_ver != native && !release_ver.is_empty(),
-    };
-
     let html_url = release.html_url.clone().unwrap_or_else(|| {
         release
             .id
             .map(|id| format!("https://gitee.com/{owner}/{repo}/releases/{id}"))
             .unwrap_or_else(|| format!("https://gitee.com/{owner}/{repo}/releases"))
     });
-
-    Ok(UpdateInfo {
-        update_available: shell_newer,
-        current_version: native,
-        latest_version: release_ver,
-        tag_name: release.tag_name,
-        name: release.name.unwrap_or_default(),
-        body: release.body.unwrap_or_default(),
-        html_url,
-        asset_name: asset.name.clone(),
-        asset_url: asset.browser_download_url.clone(),
-        asset_size: asset.size,
+    let assets = gitee_assets_as_gh(&release.assets);
+    build_update_info(
+        current_version,
         owner,
         repo,
-        channel: "installer".to_string(),
-        min_native_version: String::new(),
-        sha256: String::new(),
-        frontend_version: frontend,
-        from_version: String::new(),
-        base_sha256: String::new(),
-        result_sha256: String::new(),
-        fallback_asset_name: String::new(),
-        fallback_asset_url: String::new(),
-    })
+        &release.tag_name,
+        release.name.unwrap_or_default(),
+        release.body.unwrap_or_default(),
+        html_url,
+        &assets,
+    )
+}
+
+fn fetch_github_latest_release(
+    owner: &str,
+    repo: &str,
+    token: Option<&str>,
+) -> Result<GhRelease, String> {
+    let latest_url = format!("https://api.github.com/repos/{owner}/{repo}/releases/latest");
+    if let Ok(body) = github_get_json(&latest_url, token) {
+        let trimmed = body.trim();
+        if !trimmed.is_empty() && trimmed != "null" {
+            if let Ok(rel) = serde_json::from_str::<GhRelease>(trimmed) {
+                if rel.id.is_some() || !rel.tag_name.trim().is_empty() {
+                    return Ok(rel);
+                }
+            }
+        }
+    }
+    let list_url = format!("https://api.github.com/repos/{owner}/{repo}/releases?per_page=1");
+    let body = github_get_json(&list_url, token)?;
+    let releases: Vec<GhRelease> =
+        serde_json::from_str(&body).map_err(|e| format!("解析 GitHub Release 失败：{e}"))?;
+    releases
+        .into_iter()
+        .find(|r| r.id.is_some() || !r.tag_name.trim().is_empty())
+        .ok_or_else(|| "GitHub 仓库还没有 Release".to_string())
+}
+
+fn check_update_via_github(
+    current_version: &str,
+    owner: &str,
+    repo: &str,
+) -> Result<UpdateInfo, String> {
+    let token = optional_github_token();
+    let release = fetch_github_latest_release(owner, repo, token.as_deref())?;
+    let html_url = if release.html_url.trim().is_empty() {
+        format!("https://github.com/{owner}/{repo}/releases")
+    } else {
+        release.html_url.clone()
+    };
+    build_update_info(
+        current_version,
+        owner,
+        repo,
+        &release.tag_name,
+        release.name.unwrap_or_default(),
+        release.body.unwrap_or_default(),
+        html_url,
+        &release.assets,
+    )
+}
+
+/// Prefer Gitee; fall back to GitHub for the same owner/repo when Gitee fails.
+pub fn check_for_update(
+    current_version: &str,
+    owner: Option<String>,
+    repo: Option<String>,
+) -> Result<UpdateInfo, String> {
+    let owner = owner
+        .unwrap_or_else(|| DEFAULT_OWNER.to_string())
+        .trim()
+        .to_string();
+    let repo = repo
+        .unwrap_or_else(|| DEFAULT_REPO.to_string())
+        .trim()
+        .to_string();
+    if owner.is_empty() || repo.is_empty() {
+        return Err("请填写更新仓库 owner/repo".to_string());
+    }
+
+    match check_update_via_gitee(current_version, &owner, &repo) {
+        Ok(info) => Ok(info),
+        Err(gitee_err) => match check_update_via_github(current_version, &owner, &repo) {
+            Ok(info) => Ok(info),
+            Err(github_err) => Err(format!(
+                "无法检查更新。\nGitee：{gitee_err}\nGitHub：{github_err}"
+            )),
+        },
+    }
 }
 
 fn downloads_dir() -> Result<PathBuf, String> {
@@ -1312,10 +1398,11 @@ fn gitee_release_to_item(rel: GiteeRelease, owner: &str, repo: &str) -> Option<R
         body: rel.body.unwrap_or_default(),
         html_url,
         published_at: rel.created_at.unwrap_or_default(),
+        // List API often omits attach_file id; still show downloadable assets (id=0 → UI disables delete).
         assets: rel
             .assets
             .into_iter()
-            .filter(|a| a.id > 0 && !a.name.is_empty())
+            .filter(|a| !a.name.is_empty() && !a.browser_download_url.is_empty())
             .map(|a| ReleaseAssetInfo {
                 id: a.id,
                 name: a.name,
@@ -1370,12 +1457,16 @@ pub fn list_gitee_releases(
         .into_iter()
         .filter_map(|r| gitee_release_to_item(r, &owner, &repo))
         .collect();
-    // Enrich assets via attach_files when list payload is empty / incomplete.
+    // List payload often lacks attach_file ids; enrich when logged in.
     if let Some(tok) = token.as_deref() {
         for item in &mut items {
-            if item.assets.is_empty() {
+            let needs_enrich =
+                item.assets.is_empty() || item.assets.iter().any(|a| a.id == 0);
+            if needs_enrich {
                 if let Ok(assets) = gitee_list_attach_files(&owner, &repo, tok, item.id) {
-                    item.assets = assets;
+                    if !assets.is_empty() {
+                        item.assets = assets;
+                    }
                 }
             }
         }
