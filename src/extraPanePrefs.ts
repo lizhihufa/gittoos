@@ -10,6 +10,7 @@ export const ALL_EXTRA_PANES = [
   "releases",
   "wiki",
   "pages",
+  "oplog",
   "collab",
 ] as const;
 
@@ -28,6 +29,7 @@ export const DEFAULT_EXTRA_PANE_ORDER: ExtraPaneId[] = [
   "releases",
   "wiki",
   "pages",
+  "oplog",
   "collab",
 ];
 
@@ -41,6 +43,7 @@ export const DEFAULT_EXTRA_PANE_ENABLED: ExtraPaneEnabled = {
   releases: false,
   wiki: false,
   pages: false,
+  oplog: true,
   collab: true,
 };
 
@@ -66,6 +69,7 @@ export const PANE_I18N_KEY: Record<ExtraPaneId, string> = {
   releases: "pane.releases",
   wiki: "pane.wiki",
   pages: "pane.pages",
+  oplog: "pane.oplog",
   collab: "pane.collab",
 };
 
@@ -88,7 +92,18 @@ export function normalizeExtraPaneOrder(raw: unknown): ExtraPaneId[] {
     }
   }
   for (const id of ALL_EXTRA_PANES) {
-    if (!seen.has(id)) out.push(id);
+    if (seen.has(id)) continue;
+    // New pane: keep「操作日志」directly after Pages when migrating old prefs.
+    if (id === "oplog") {
+      const pagesIdx = out.indexOf("pages");
+      if (pagesIdx >= 0) {
+        out.splice(pagesIdx + 1, 0, id);
+        seen.add(id);
+        continue;
+      }
+    }
+    out.push(id);
+    seen.add(id);
   }
   return out;
 }

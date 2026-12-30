@@ -39,6 +39,7 @@ import {
   type OverviewPlatform,
 } from "./OverviewPane";
 import { Terminal } from "./Terminal";
+import { api } from "../api";
 import { writeTextExempt } from "../copyGuard";
 import type { ThemeStyleId } from "../themeCatalog";
 import type { BranchInfo, RepoStatus } from "../types";
@@ -73,6 +74,7 @@ import {
   type ExtraPaneEnabled,
   type ExtraPaneId,
 } from "../extraPanePrefs";
+import { OpLogPane } from "./OpLogPane";
 
 export type Pane = ExtraPaneId;
 
@@ -141,6 +143,8 @@ interface Props {
   onPushAllTags: (remote: string) => void;
   onDeleteTag: (name: string) => void;
   onDeleteRemoteTag: (name: string, remote: string) => void;
+  /** Optional: refresh tag list with remote presence (Tags pane). */
+  onTagsEnriched?: (tags: TagInfo[]) => void;
   remotes?: RemoteInfo[];
   compareLeft: string;
   compareRight: string;
@@ -223,6 +227,8 @@ function TagsPaneView({
   onDeleteTag,
   onDeleteRemoteTag,
   remotes,
+  repoPath,
+  onTagsEnriched,
 }: {
   loc: string;
   busy: boolean;
@@ -237,7 +243,26 @@ function TagsPaneView({
   onDeleteTag: (name: string) => void;
   onDeleteRemoteTag: (name: string, remote: string) => void;
   remotes: RemoteInfo[];
+  repoPath?: string | null;
+  onTagsEnriched?: (tags: TagInfo[]) => void;
 }) {
+  useEffect(() => {
+    const path = repoPath?.trim();
+    if (!path || !onTagsEnriched) return;
+    let cancelled = false;
+    void api
+      .getTags(path, true)
+      .then((next) => {
+        if (!cancelled) onTagsEnriched(next);
+      })
+      .catch(() => {
+        /* keep local tags from extras */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repoPath, onTagsEnriched]);
+
   const remoteOptions = useMemo(
     () =>
       remotes.map((r) => ({
@@ -1160,6 +1185,8 @@ export function ExtraPane(props: Props) {
           onDeleteTag={props.onDeleteTag}
           onDeleteRemoteTag={props.onDeleteRemoteTag}
           remotes={props.remotes || []}
+          repoPath={props.overviewRepoPath ?? null}
+          onTagsEnriched={props.onTagsEnriched}
         />
       )}
       {props.pane === "terminal" && (
@@ -1237,6 +1264,12 @@ export function ExtraPane(props: Props) {
           onFeatureDenied={() => props.onFeatureDenied?.("pages")}
           onConfigureRepo={props.onConfigureReleaseRepo}
           locale={loc}
+        />
+      )}
+      {props.pane === "oplog" && (
+        <OpLogPane
+          locale={loc}
+          repoPath={props.overviewRepoPath ?? null}
         />
       )}
       {props.pane === "collab" && (

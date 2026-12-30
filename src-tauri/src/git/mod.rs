@@ -21,6 +21,7 @@ pub use auth::{
 };
 pub use runner::{
     emit_terminal, ensure_git, git_info, local_proxy, run_git, run_git_timeout, run_git_with_env,
+    run_git_with_stdin,
     run_shell, set_app_handle, with_git_quiet, GitBinary,
 };
 pub use status::{repo_status, repo_status_light_nonblocking};
@@ -92,6 +93,7 @@ fn format_byte_size(bytes: u64) -> String {
 }
 
 /// List staged files whose index blob exceeds `limit_bytes` (default 100MB).
+/// Uses one `--raw` listing + one `cat-file --batch-check` instead of per-file process spawns.
 pub fn staged_large_files(
     git: &GitBinary,
     repo: &Path,
@@ -103,6 +105,7 @@ pub fn staged_large_files(
         limit_bytes
     };
     // Exclude deletions — no blob to measure.
+    // --raw: `:oldmode newmode oldsha newsha status\tpath`
     let listed = run_git(
         git,
         repo,
@@ -111,32 +114,68 @@ pub fn staged_large_files(
             "core.quotepath=false",
             "diff",
             "--cached",
-            "--name-only",
+            "--raw",
             "--diff-filter=d",
         ],
     )?;
-    let mut large = Vec::new();
-    for path in listed.stdout.lines() {
+
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for line in listed.stdout.lines() {
+        let line = line.trim();
+        if !line.starts_with(':') {
+            continue;
+        }
+        let Some((meta, path)) = line.split_once('\t') else {
+            continue;
+        };
         let path = path.trim();
         if path.is_empty() {
             continue;
         }
-        let rev = format!(":{path}");
-        let blob = match run_git(git, repo, &["rev-parse", "--verify", &rev]) {
-            Ok(out) => out.stdout.trim().to_string(),
-            Err(_) => continue,
-        };
-        if blob.is_empty() {
+        // :oldmode newmode oldsha newsha status…
+        let parts: Vec<&str> = meta.split_whitespace().collect();
+        if parts.len() < 5 {
             continue;
         }
-        let size_out = match run_git(git, repo, &["cat-file", "-s", &blob]) {
-            Ok(out) => out,
-            Err(_) => continue,
-        };
-        let size: u64 = size_out.stdout.trim().parse().unwrap_or(0);
+        let new_sha = parts[3];
+        if new_sha.chars().all(|c| c == '0') {
+            continue;
+        }
+        entries.push((path.to_string(), new_sha.to_string()));
+    }
+    if entries.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut stdin = String::with_capacity(entries.len() * 42);
+    for (_, sha) in &entries {
+        stdin.push_str(sha);
+        stdin.push('\n');
+    }
+    let sized = run_git_with_stdin(
+        git,
+        repo,
+        &["cat-file", "--batch-check=%(objectname) %(objectsize)"],
+        stdin.as_bytes(),
+    )?;
+
+    let mut size_by_oid: std::collections::HashMap<String, u64> =
+        std::collections::HashMap::with_capacity(entries.len());
+    for line in sized.stdout.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(oid) = parts.next() else { continue };
+        let Some(size_s) = parts.next() else { continue };
+        if let Ok(size) = size_s.parse::<u64>() {
+            size_by_oid.insert(oid.to_string(), size);
+        }
+    }
+
+    let mut large = Vec::new();
+    for (path, sha) in entries {
+        let size = size_by_oid.get(&sha).copied().unwrap_or(0);
         if size >= limit {
             large.push(LargeFileInfo {
-                path: path.to_string(),
+                path,
                 size,
                 size_label: format_byte_size(size),
             });
@@ -2334,6 +2373,7 @@ fn parse_ls_remote_tags(raw: &str) -> Vec<(String, String)> {
     out
 }
 
+/// Local tags only — used by post-commit / extras refresh (no network).
 pub fn list_tags(git: &GitBinary, repo: &Path) -> Result<Vec<TagInfo>, GitError> {
     // ref-filter format (git tag --list / for-each-ref) does not expand %x1f/%x1e
     // on Windows Git; use %00 like list_branches.
@@ -2346,12 +2386,16 @@ pub fn list_tags(git: &GitBinary, repo: &Path) -> Result<Vec<TagInfo>, GitError>
             "--format=%(refname:short)%00%(objectname:short)",
         ],
     )?;
-    let mut by_name: std::collections::BTreeMap<String, TagInfo> = parse_tags(&output.stdout)
+    Ok(parse_tags(&output.stdout))
+}
+
+/// Local tags plus best-effort remote presence via `ls-remote` (Tags pane / explicit refresh).
+pub fn list_tags_with_remotes(git: &GitBinary, repo: &Path) -> Result<Vec<TagInfo>, GitError> {
+    let mut by_name: std::collections::BTreeMap<String, TagInfo> = list_tags(git, repo)?
         .into_iter()
         .map(|t| (t.name.clone(), t))
         .collect();
 
-    // Best-effort: mark which remotes already have each tag (GitHub / Gitee / …).
     if let Ok(remotes) = list_remotes(git, repo) {
         for remote in remotes {
             let platform = infer_remote_platform(&remote.name, &remote.url);
@@ -2374,11 +2418,7 @@ pub fn list_tags(git: &GitBinary, repo: &Path) -> Result<Vec<TagInfo>, GitError>
                 if entry.tip.is_empty() {
                     entry.tip = tip.clone();
                 }
-                if !entry
-                    .remotes
-                    .iter()
-                    .any(|r| r.remote == remote.name)
-                {
+                if !entry.remotes.iter().any(|r| r.remote == remote.name) {
                     entry.remotes.push(TagRemotePresence {
                         remote: remote.name.clone(),
                         platform: platform.clone(),

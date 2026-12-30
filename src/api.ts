@@ -284,7 +284,8 @@ export const api = {
     invoke<string>("show_stash", { path, index }),
   dropStash: (path: string, index: number) =>
     invoke<string>("drop_stash", { path, index }),
-  getTags: (path: string) => invoke<TagInfo[]>("get_tags", { path }),
+  getTags: (path: string, includeRemotes = false) =>
+    invoke<TagInfo[]>("get_tags", { path, includeRemotes }),
   tagCreate: (path: string, name: string, message?: string | null) =>
     invoke<void>("tag_create", {
       path,

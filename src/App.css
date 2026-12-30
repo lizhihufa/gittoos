@@ -4064,6 +4064,128 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
   box-sizing: border-box;
 }
 
+.oplog-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-height: 0;
+}
+
+.oplog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.oplog-head h3 {
+  margin: 0 0 0.2rem;
+  font-size: 1rem;
+}
+
+.oplog-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  flex-shrink: 0;
+}
+
+.oplog-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  user-select: none;
+  cursor: pointer;
+}
+
+.oplog-filter input {
+  accent-color: var(--accent);
+}
+
+.oplog-empty {
+  padding: 1rem 0.15rem;
+}
+
+.oplog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  overflow: auto;
+  min-height: 0;
+}
+
+.oplog-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.oplog-row.is-fail {
+  border-color: color-mix(in srgb, var(--del, #b42318) 35%, var(--line));
+}
+
+.oplog-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.oplog-status {
+  flex-shrink: 0;
+  width: 1.1rem;
+  text-align: center;
+  font-weight: 700;
+}
+
+.oplog-row.is-ok .oplog-status {
+  color: var(--accent);
+}
+
+.oplog-row.is-fail .oplog-status {
+  color: var(--del, #b42318);
+}
+
+.oplog-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.oplog-row-text strong {
+  font-size: 0.9rem;
+}
+
+.oplog-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oplog-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  padding-left: 1.55rem;
+}
+
+.oplog-repo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 12rem;
+}
+
 .pages-head {
   display: flex;
   align-items: flex-start;

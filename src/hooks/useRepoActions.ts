@@ -6,6 +6,7 @@ import {
   type SetStateAction,
 } from "react";
 import { api } from "../api";
+import { appendOpLog } from "../opLogStore";
 import { saveRepoCache } from "../repoCache";
 import {
   failureLine,
@@ -173,6 +174,12 @@ export function useRepoActions(opts: {
             Boolean(label && /推送/.test(label)) ||
             /推送完成|已强制推送|已推送/.test(text);
           setNotice(text, stickyPush);
+          appendOpLog({
+            label: label ?? "操作",
+            ok: true,
+            detail: text,
+            repoPath: path,
+          });
         }
         setSyncProgress((prev) =>
           prev ? { ...prev, percent: 100, detail: "完成" } : prev,
@@ -214,6 +221,12 @@ export function useRepoActions(opts: {
         if (kind) {
           setError(null);
           setSyncDialog(kind);
+          appendOpLog({
+            label: label ?? "操作",
+            ok: false,
+            detail: failureLine(e),
+            repoPath: path,
+          });
           busyRef.current = false;
           syncProgressActive.current = false;
           setSyncProgress(null);
@@ -223,8 +236,15 @@ export function useRepoActions(opts: {
             /* keep dialog */
           }
         } else {
-          setError(failureLine(e));
+          const errText = failureLine(e);
+          setError(errText);
           setAuthHint(isAuthFailure(e));
+          appendOpLog({
+            label: label ?? "操作",
+            ok: false,
+            detail: errText,
+            repoPath: path,
+          });
           try {
             const core = await api.getRepoCore(path);
             if (repoPathRef.current === path) applyCore(core);

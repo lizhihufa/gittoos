@@ -4884,6 +4884,7 @@ export default function App() {
           onTagName={setTagName}
           tagMessage={tagMessage}
           onTagMessage={setTagMessage}
+          onTagsEnriched={setTags}
           onCreateTag={() =>
             runAction(async () => {
               await api.tagCreate(

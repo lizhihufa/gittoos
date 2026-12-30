@@ -25,7 +25,7 @@ use git::{
     delete_branch, delete_remote_branch, delete_remote_tag, delete_tag, discard_paths, ensure_git,
     blame_file, fetch, file_diff, git_info, init_repository, is_repository, list_branches,
     list_commits, list_file_commits, list_reflog, list_remote_branches, list_remotes, list_stashes,
-    list_rebase_todo, list_tags, merge_branch, publish_hosting_remotes, pull, push_all_tags,
+    list_rebase_todo, list_tags, list_tags_with_remotes, merge_branch, publish_hosting_remotes, pull, push_all_tags,
     push_tag, push_with_options, read_identity, read_workdir_file, rebase_branch,
     rebase_interactive, remove_remote, rename_branch, repo_status, repo_status_light_nonblocking,
     remove_actions_mirror, reset_to_commit, revert_commit, run_shell, set_app_handle, set_remote_url,
@@ -1977,9 +1977,22 @@ async fn drop_stash(
 }
 
 #[tauri::command]
-fn get_tags(state: State<'_, AppState>, path: String) -> Result<Vec<TagInfo>, String> {
+fn get_tags(
+    state: State<'_, AppState>,
+    path: String,
+    include_remotes: Option<bool>,
+) -> Result<Vec<TagInfo>, String> {
     let repo = repo_path(&path)?;
-    with_git_quiet(|| with_git(&state, |git| list_tags(git, &repo)))
+    let with_remotes = include_remotes.unwrap_or(false);
+    with_git_quiet(|| {
+        with_git(&state, |git| {
+            if with_remotes {
+                list_tags_with_remotes(git, &repo)
+            } else {
+                list_tags(git, &repo)
+            }
+        })
+    })
 }
 
 #[tauri::command]

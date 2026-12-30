@@ -279,6 +279,23 @@ pub fn run_git(git: &GitBinary, repo: &Path, args: &[&str]) -> Result<GitOutput,
     run_git_timeout(git, repo, args, 45)
 }
 
+/// Like `run_git`, but feeds `stdin_bytes` to the child process.
+pub fn run_git_with_stdin(
+    git: &GitBinary,
+    repo: &Path,
+    args: &[&str],
+    stdin_bytes: &[u8],
+) -> Result<GitOutput, GitError> {
+    if !repo.exists() {
+        return Err(GitError::InvalidPath(repo.display().to_string()));
+    }
+    let repo_lock = lock_for_repo(repo);
+    let _guard = repo_lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    run_git_timeout_locked_env_stdin(git, repo, args, 45, &[], Some(stdin_bytes))
+}
+
 /// Run git with extra environment variables (e.g. GIT_SEQUENCE_EDITOR for interactive rebase).
 pub fn run_git_with_env(
     git: &GitBinary,
@@ -348,6 +365,17 @@ fn run_git_timeout_locked_env(
     timeout_secs: u64,
     extra_env: &[(&str, &str)],
 ) -> Result<GitOutput, GitError> {
+    run_git_timeout_locked_env_stdin(git, repo, args, timeout_secs, extra_env, None)
+}
+
+fn run_git_timeout_locked_env_stdin(
+    git: &GitBinary,
+    repo: &Path,
+    args: &[&str],
+    timeout_secs: u64,
+    extra_env: &[(&str, &str)],
+    stdin_bytes: Option<&[u8]>,
+) -> Result<GitOutput, GitError> {
     let display = format_command(repo, args);
     emit_terminal("cmd", &format!("$ {display}"));
 
@@ -379,6 +407,11 @@ fn run_git_timeout_locked_env(
             "http.lowSpeedTime=20",
         ])
         .args(args)
+        .stdin(if stdin_bytes.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::process_win::hide_console(&mut command);
@@ -387,6 +420,12 @@ fn run_git_timeout_locked_env(
         path: git.path.display().to_string(),
         message: e.to_string(),
     })?;
+    if let Some(bytes) = stdin_bytes {
+        if let Some(mut sin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = sin.write_all(bytes);
+        }
+    }
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
     let (tx_out, rx_out) = mpsc::channel();
