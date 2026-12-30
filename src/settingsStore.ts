@@ -40,6 +40,8 @@ export {
 const CLONE_KEY = "gittool.cloneUrl";
 const PREFS_KEY = "gittool.prefs";
 const TABS_KEY = "gittool.openRepos";
+/** Snapshot of Custom theme (palette, colors, wallpaper) so preset switches can restore it. */
+const CUSTOM_THEME_CACHE_KEY = "gittool.customThemeCache";
 
 export type FontSizeId = "normal" | "large";
 export type WallpaperKind = "none" | "image" | "video";
@@ -367,56 +369,183 @@ function patchSetsWallpaper(patch: Partial<AppPrefs>): boolean {
   return false;
 }
 
-function clearWallpaperFields(prefs: AppPrefs): AppPrefs {
+export type CustomThemeCache = {
+  themePalette: ThemePaletteId;
+  customScheme: ColorScheme;
+  customAccent: string;
+  customBg: string;
+  wallpaperPath: string;
+  wallpaperKind: WallpaperKind;
+  wallpaperLoadScrim: number;
+  welcomePanelOpacity: number;
+  terminalWallpaperPath: string;
+  terminalWallpaperKind: "none" | "image";
+  terminalWallpaperScrim: number;
+};
+
+export function captureCustomThemeCache(prefs: AppPrefs): CustomThemeCache {
   return {
-    ...prefs,
-    wallpaperPath: "",
-    wallpaperKind: "none",
-    terminalWallpaperPath: "",
-    terminalWallpaperKind: "none",
+    themePalette: prefs.themePalette,
+    customScheme: prefs.customScheme,
+    customAccent: prefs.customAccent,
+    customBg: prefs.customBg,
+    wallpaperPath: prefs.wallpaperPath,
+    wallpaperKind: prefs.wallpaperKind,
+    wallpaperLoadScrim: prefs.wallpaperLoadScrim,
+    welcomePanelOpacity: prefs.welcomePanelOpacity,
+    terminalWallpaperPath: prefs.terminalWallpaperPath,
+    terminalWallpaperKind: prefs.terminalWallpaperKind,
+    terminalWallpaperScrim: prefs.terminalWallpaperScrim,
   };
 }
 
+export function loadCustomThemeCache(): CustomThemeCache | null {
+  try {
+    const raw = localStorage.getItem(CUSTOM_THEME_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CustomThemeCache>;
+    const termKindRaw = parseWallpaperKind(parsed.terminalWallpaperKind);
+    return {
+      themePalette: isThemePaletteId(parsed.themePalette)
+        ? parsed.themePalette
+        : DEFAULT_THEME_PALETTE,
+      customScheme: parsed.customScheme === "dark" ? "dark" : "light",
+      customAccent: parseHexColor(
+        parsed.customAccent,
+        DEFAULT_PREFS.customAccent,
+      ),
+      customBg: parseHexColor(parsed.customBg, DEFAULT_PREFS.customBg),
+      wallpaperPath:
+        typeof parsed.wallpaperPath === "string" ? parsed.wallpaperPath : "",
+      wallpaperKind: parseWallpaperKind(parsed.wallpaperKind),
+      wallpaperLoadScrim: clampPercent(
+        parsed.wallpaperLoadScrim,
+        DEFAULT_PREFS.wallpaperLoadScrim,
+      ),
+      welcomePanelOpacity: clampPercent(
+        parsed.welcomePanelOpacity,
+        DEFAULT_PREFS.welcomePanelOpacity,
+      ),
+      terminalWallpaperPath:
+        typeof parsed.terminalWallpaperPath === "string"
+          ? parsed.terminalWallpaperPath
+          : "",
+      terminalWallpaperKind: termKindRaw === "image" ? "image" : "none",
+      terminalWallpaperScrim: clampPercent(
+        parsed.terminalWallpaperScrim,
+        DEFAULT_PREFS.terminalWallpaperScrim,
+      ),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCustomThemeCache(cache: CustomThemeCache) {
+  try {
+    localStorage.setItem(CUSTOM_THEME_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // ignore
+  }
+}
+
 /**
- * Wallpaper is tied to the Custom theme only:
- * - setting a background forces / caches Custom
- * - switching to a preset theme clears wallpaper fields
+ * Wallpaper / custom colors stay in prefs across theme switches.
+ * Presets simply ignore them (see wallpaperUrl / resolveThemeTokens).
+ * A separate snapshot still backs restore if fields were ever cleared.
  */
 export function reconcileThemeWallpaper(
   merged: AppPrefs,
   patch: Partial<AppPrefs>,
+  prev: AppPrefs,
 ): {
   prefs: AppPrefs;
-  clearedWallpaper: boolean;
   switchedToCustom: boolean;
+  restoredCustom: boolean;
 } {
   let prefs = merged;
-  let clearedWallpaper = false;
   let switchedToCustom = false;
+  let restoredCustom = false;
 
   if (patchSetsWallpaper(patch) && prefs.themeStyle !== "custom") {
     prefs = { ...prefs, themeStyle: "custom" };
     switchedToCustom = true;
   }
 
-  if (
+  const switchingToCustom =
+    patch.themeStyle === "custom" && prev.themeStyle !== "custom";
+  const switchingToPreset =
     patch.themeStyle != null &&
     patch.themeStyle !== "custom" &&
-    isLockedTheme(patch.themeStyle)
-  ) {
-    if (prefsHaveWallpaper(prefs)) {
-      clearedWallpaper = true;
-    }
-    prefs = clearWallpaperFields(prefs);
+    isLockedTheme(patch.themeStyle) &&
+    prev.themeStyle === "custom";
+
+  if (switchingToPreset) {
+    // Snapshot from pre-patch Custom state (palette may already be overwritten in merged).
+    saveCustomThemeCache(captureCustomThemeCache(prev));
   }
 
-  return { prefs, clearedWallpaper, switchedToCustom };
+  if (switchingToCustom) {
+    const cache = loadCustomThemeCache();
+    // Prefer live prefs wallpaper; fill gaps from snapshot (palette / colors / paths).
+    if (cache) {
+      const needsWallpaper =
+        !prefsHaveWallpaper(prefs) && prefsHaveWallpaper(cache);
+      const needsPalette =
+        patch.themePalette == null &&
+        (prefs.themePalette !== cache.themePalette ||
+          prefs.customAccent !== cache.customAccent ||
+          prefs.customBg !== cache.customBg ||
+          prefs.customScheme !== cache.customScheme);
+      if (needsWallpaper || needsPalette) {
+        prefs = {
+          ...prefs,
+          themePalette: needsPalette ? cache.themePalette : prefs.themePalette,
+          customScheme: needsPalette ? cache.customScheme : prefs.customScheme,
+          customAccent: needsPalette ? cache.customAccent : prefs.customAccent,
+          customBg: needsPalette ? cache.customBg : prefs.customBg,
+          wallpaperPath: needsWallpaper
+            ? cache.wallpaperPath
+            : prefs.wallpaperPath,
+          wallpaperKind: needsWallpaper
+            ? cache.wallpaperKind
+            : prefs.wallpaperKind,
+          wallpaperLoadScrim: needsWallpaper
+            ? cache.wallpaperLoadScrim
+            : prefs.wallpaperLoadScrim,
+          welcomePanelOpacity: needsWallpaper
+            ? cache.welcomePanelOpacity
+            : prefs.welcomePanelOpacity,
+          terminalWallpaperPath: needsWallpaper
+            ? cache.terminalWallpaperPath
+            : prefs.terminalWallpaperPath,
+          terminalWallpaperKind: needsWallpaper
+            ? cache.terminalWallpaperKind
+            : prefs.terminalWallpaperKind,
+          terminalWallpaperScrim: needsWallpaper
+            ? cache.terminalWallpaperScrim
+            : prefs.terminalWallpaperScrim,
+        };
+        restoredCustom = true;
+      }
+    }
+  }
+
+  // Keep snapshot aligned with live Custom prefs (incl. explicit wallpaper clears).
+  if (prefs.themeStyle === "custom") {
+    saveCustomThemeCache(captureCustomThemeCache(prefs));
+  }
+
+  return { prefs, switchedToCustom, restoredCustom };
 }
 
-/** Legacy: wallpaper saved under a preset → adopt Custom so the image is kept. */
+/** Wallpaper may remain under a preset; do not force Custom — presets just hide it. */
 export function normalizeLoadedThemeWallpaper(prefs: AppPrefs): AppPrefs {
-  if (prefsHaveWallpaper(prefs) && prefs.themeStyle !== "custom") {
-    return { ...prefs, themeStyle: "custom" };
+  if (prefs.themeStyle === "custom") {
+    saveCustomThemeCache(captureCustomThemeCache(prefs));
+  } else if (!loadCustomThemeCache() && prefsHaveWallpaper(prefs)) {
+    // Migrate: stash wallpaper so a later Custom switch can restore colors/paths.
+    saveCustomThemeCache(captureCustomThemeCache(prefs));
   }
   return prefs;
 }

@@ -271,6 +271,8 @@ export const api = {
       private: opts.privateRepo ?? false,
     }),
   getCommits: (path: string) => invoke<CommitInfo[]>("get_commits", { path }),
+  /** All commit dates (YYYY-MM-DD, oldest first) for the contribution calendar. */
+  getCommitDates: (path: string) => invoke<string[]>("get_commit_dates", { path }),
   getCommitPatch: (path: string, hash: string) =>
     invoke<string>("get_commit_patch", { path, hash }),
   getStashes: (path: string) => invoke<StashInfo[]>("get_stashes", { path }),

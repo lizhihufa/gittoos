@@ -24,7 +24,8 @@ use git::{
     compare_refs, continue_operation, create_branch, create_or_get_hosting_repo, create_tag,
     delete_branch, delete_remote_branch, delete_remote_tag, delete_tag, discard_paths, ensure_git,
     blame_file, fetch, file_diff, git_info, init_repository, is_repository, list_branches,
-    list_commits, list_file_commits, list_reflog, list_remote_branches, list_remotes, list_stashes,
+    list_commit_dates, list_commits, list_file_commits, list_reflog, list_remote_branches,
+    list_remotes, list_stashes,
     list_rebase_todo, list_tags, list_tags_with_remotes, merge_branch, publish_hosting_remotes, pull, push_all_tags,
     push_tag, push_with_options, read_identity, read_workdir_file, rebase_branch,
     rebase_interactive, remove_remote, rename_branch, repo_status, repo_status_light_nonblocking,
@@ -1903,6 +1904,12 @@ fn get_commits(state: State<'_, AppState>, path: String) -> Result<Vec<CommitInf
 }
 
 #[tauri::command]
+fn get_commit_dates(state: State<'_, AppState>, path: String) -> Result<Vec<String>, String> {
+    let repo = repo_path(&path)?;
+    with_git_quiet(|| with_git(&state, |git| list_commit_dates(git, &repo)))
+}
+
+#[tauri::command]
 async fn get_commit_patch(
     state: State<'_, AppState>,
     path: String,
@@ -3283,6 +3290,7 @@ pub fn run() {
             create_hosting_repo,
             publish_remotes,
             get_commits,
+            get_commit_dates,
             get_commit_patch,
             get_stashes,
             create_stash,

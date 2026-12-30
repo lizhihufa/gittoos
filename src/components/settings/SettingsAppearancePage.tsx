@@ -75,15 +75,7 @@ export function SettingsAppearancePage({
                             aria-selected={active}
                             className={`theme-style-card${active ? " is-active" : ""}`}
                             onClick={() => {
-                              updatePrefs({
-                                themeStyle: style.id,
-                                themePalette:
-                                  style.id === "custom"
-                                    ? prefs.themePalette === "custom"
-                                      ? "custom"
-                                      : prefs.themePalette
-                                    : "a",
-                              });
+                              updatePrefs({ themeStyle: style.id });
                             }}
                           >
                             <span

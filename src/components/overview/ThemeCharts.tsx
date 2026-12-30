@@ -5,7 +5,13 @@ export type ChartSkin = ThemeStyleId;
 type DayPair = [string, number];
 type AuthorPair = [string, number];
 
-type CalDay = { date: string; count: number; level: number };
+type CalDay = {
+  date: string;
+  count: number;
+  level: number;
+  dayOfMonth: number;
+  inMonth: boolean;
+};
 
 type HeatRow = { path: string; name: string; depth: number; count: number };
 
@@ -167,17 +173,33 @@ export function ThemedAuthorBars(props: {
   );
 }
 
-/** Contribution calendar. */
+/** Month-grid contribution calendar (Sun–Sat columns). */
 export function ThemedCalendar(props: {
   skin: ChartSkin;
   weeks: CalDay[][];
+  weekdays: string[];
+  monthLabel: string;
   ariaLabel: string;
+  canPrev?: boolean;
+  canNext?: boolean;
+  onPrev?: () => void;
+  onNext?: () => void;
 }) {
-  const { skin, weeks, ariaLabel } = props;
+  const {
+    skin,
+    weeks,
+    weekdays,
+    monthLabel,
+    ariaLabel,
+    canPrev = false,
+    canNext = false,
+    onPrev,
+    onNext,
+  } = props;
   return (
     <div
-      className={`overview-calendar overview-calendar--${skin}`}
-      role="img"
+      className={`overview-calendar overview-calendar--month overview-calendar--${skin}`}
+      role="group"
       aria-label={ariaLabel}
     >
       {skin === "fantasy" ? (
@@ -196,17 +218,53 @@ export function ThemedCalendar(props: {
           </svg>
         </>
       ) : null}
-      {weeks.map((week, wi) => (
-        <div key={wi} className="overview-calendar-week">
-          {week.map((day) => (
-            <i
-              key={day.date}
-              className={`overview-calendar-cell level-${day.level}`}
-              title={`${day.date}: ${day.count}`}
-            />
-          ))}
-        </div>
-      ))}
+      <div className="overview-calendar-toolbar">
+        <button
+          type="button"
+          className="overview-calendar-nav"
+          disabled={!canPrev}
+          aria-label="prev"
+          onClick={onPrev}
+        >
+          ‹
+        </button>
+        <strong className="overview-calendar-month">{monthLabel}</strong>
+        <button
+          type="button"
+          className="overview-calendar-nav"
+          disabled={!canNext}
+          aria-label="next"
+          onClick={onNext}
+        >
+          ›
+        </button>
+      </div>
+      <div className="overview-calendar-weekdays" aria-hidden>
+        {weekdays.map((w) => (
+          <span key={w}>{w}</span>
+        ))}
+      </div>
+      <div className="overview-calendar-grid">
+        {weeks.map((week, wi) => (
+          <div key={wi} className="overview-calendar-week">
+            {week.map((day) => (
+              <span
+                key={day.date}
+                className={`overview-calendar-cell level-${
+                  day.inMonth ? day.level : 0
+                }${day.inMonth ? "" : " is-out"}${
+                  day.inMonth && day.count > 0 ? " has-commits" : ""
+                }`}
+                title={
+                  day.inMonth ? `${day.date}: ${day.count}` : undefined
+                }
+              >
+                {day.dayOfMonth}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

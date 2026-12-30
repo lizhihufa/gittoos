@@ -124,6 +124,7 @@ import {
 } from "./permissions";
 import {
   applyPrefsToDocument,
+  captureCustomThemeCache,
   clearAllLocalAppData,
   DEFAULT_PREFS,
   loadCloneUrl,
@@ -132,6 +133,7 @@ import {
   reconcileThemeWallpaper,
   resolveGithubMirrorPrefix,
   saveCloneUrl,
+  saveCustomThemeCache,
   saveOpenRepos,
   savePrefs,
   type AppPrefs,
@@ -225,6 +227,10 @@ export default function App() {
   const [recent, setRecent] = useState<string[]>(() => loadRecent());
   const [prefs, setPrefs] = useState<AppPrefs>(() => {
     const initial = loadPrefs();
+    // Seed Custom snapshot so later preset ↔ custom flips restore correctly.
+    if (initial.themeStyle === "custom") {
+      saveCustomThemeCache(captureCustomThemeCache(initial));
+    }
     applyPrefsToDocument(initial);
     return initial;
   });
@@ -1224,16 +1230,12 @@ export default function App() {
           merged.extraPaneOrder,
         );
       }
-      const { prefs: next, clearedWallpaper, switchedToCustom } =
-        reconcileThemeWallpaper(merged, patch);
-      if (clearedWallpaper) {
-        void api.clearWallpaper("load").catch(() => {
-          /* ignore */
-        });
-        void api.clearWallpaper("terminal").catch(() => {
-          /* ignore */
-        });
-      }
+      const {
+        prefs: next,
+        switchedToCustom,
+        restoredCustom,
+      } = reconcileThemeWallpaper(merged, patch, prev);
+      // Wallpaper paths stay in prefs; presets just don't render them.
       savePrefs(next);
       applyPrefsToDocument(next);
       if (patch.permissions) {
@@ -1241,15 +1243,15 @@ export default function App() {
           /* backend sync best-effort */
         });
       }
-      if (clearedWallpaper) {
-        const loc = next.locale || "zh-CN";
-        queueMicrotask(() =>
-          setNotice(i18n(loc, "appearance.clearedByPreset")),
-        );
-      } else if (switchedToCustom) {
+      if (switchedToCustom) {
         const loc = next.locale || "zh-CN";
         queueMicrotask(() =>
           setNotice(i18n(loc, "appearance.switchedToCustomForWp")),
+        );
+      } else if (restoredCustom) {
+        const loc = next.locale || "zh-CN";
+        queueMicrotask(() =>
+          setNotice(i18n(loc, "appearance.restoredCustom")),
         );
       }
       return next;
@@ -2485,15 +2487,7 @@ export default function App() {
               disabled={busy}
               align="left"
               onSelect={(id: ThemeStyleId) => {
-                updatePrefs({
-                  themeStyle: id,
-                  themePalette:
-                    id === "custom"
-                      ? prefs.themePalette === "custom"
-                        ? "custom"
-                        : prefs.themePalette
-                      : "a",
-                });
+                updatePrefs({ themeStyle: id });
               }}
               onOpenAppearance={() => openSettings("appearance")}
             />
@@ -3254,15 +3248,7 @@ export default function App() {
             disabled={busy}
             align="left"
             onSelect={(id: ThemeStyleId) => {
-              updatePrefs({
-                themeStyle: id,
-                themePalette:
-                  id === "custom"
-                    ? prefs.themePalette === "custom"
-                      ? "custom"
-                      : prefs.themePalette
-                    : "a",
-              });
+              updatePrefs({ themeStyle: id });
             }}
             onOpenAppearance={() => openSettings("appearance")}
           />

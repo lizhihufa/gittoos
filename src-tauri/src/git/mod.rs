@@ -2255,6 +2255,34 @@ pub fn list_commits(git: &GitBinary, repo: &Path, limit: u32) -> Result<Vec<Comm
     }
 }
 
+/// Lightweight commit dates for the contribution calendar (oldest → newest).
+pub fn list_commit_dates(git: &GitBinary, repo: &Path) -> Result<Vec<String>, GitError> {
+    match run_git(
+        git,
+        repo,
+        &[
+            "log",
+            "--reverse",
+            "--date=short",
+            "--pretty=format:%ad",
+        ],
+    ) {
+        Ok(output) => Ok(output
+            .stdout
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.len() >= 10)
+            .map(|line| line[..10].to_string())
+            .collect()),
+        Err(GitError::CommandFailed { stderr, stdout, .. })
+            if format!("{stderr}{stdout}").contains("does not have any commits") =>
+        {
+            Ok(Vec::new())
+        }
+        Err(err) => Err(err),
+    }
+}
+
 pub fn commit_patch(git: &GitBinary, repo: &Path, hash: &str) -> Result<String, GitError> {
     if !is_hex_hash(hash) {
         return Err(GitError::InvalidInput("提交哈希无效".to_string()));

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../api";
 import { t as i18n } from "../i18n";
@@ -12,7 +12,14 @@ import type {
 } from "../types";
 import type { ThemeStyleId } from "../themeCatalog";
 import { buildChangeHeatTree, flattenHeat } from "../viz/changeHeat";
-import { buildContribCalendar } from "../viz/contribCalendar";
+import {
+  buildMonthCalendar,
+  clampYearMonth,
+  compareYearMonth,
+  shiftYearMonth,
+  yearMonthFromDateKey,
+  type YearMonth,
+} from "../viz/contribCalendar";
 import { loadTimings, type TimingSample } from "../viz/networkTiming";
 import {
   FantasyStatCrystals,
@@ -131,12 +138,12 @@ export function OverviewPane(props: Props) {
   const unstaged = changes.filter((c) => c.unstaged || c.untracked).length;
   const conflicted = changes.filter((c) => c.conflicted).length;
 
-  const [stats, setStats] = useState<PlatformRepoStats | null>(null);
+  const [, setCacheTick] = useState(0);
+  const bumpCache = () => setCacheTick((n) => n + 1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [largeFiles, setLargeFiles] = useState<LargeFileInfo[]>([]);
   const [timings, setTimings] = useState<TimingSample[]>(() => loadTimings());
-  const statsSourceKeyRef = useRef("");
 
   const activity = useMemo(() => {
     const map = new Map<string, number>();
@@ -170,9 +177,29 @@ export function OverviewPane(props: Props) {
   }, [changes]);
   const heatMax = Math.max(1, ...heatRows.map((r) => r.count));
 
+  const [commitDates, setCommitDates] = useState<string[]>([]);
+  const [calCursor, setCalCursor] = useState<YearMonth>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
+  const calMax = useMemo<YearMonth>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  }, []);
+  const calMin = useMemo<YearMonth>(() => {
+    const first = commitDates[0]
+      ? yearMonthFromDateKey(commitDates[0])
+      : null;
+    return first ?? calMax;
+  }, [commitDates, calMax]);
   const calendar = useMemo(
-    () => buildContribCalendar(props.commits, 26),
-    [props.commits],
+    () =>
+      buildMonthCalendar(
+        commitDates.length > 0 ? commitDates : props.commits,
+        calCursor.year,
+        calCursor.month,
+      ),
+    [commitDates, props.commits, calCursor.year, calCursor.month],
   );
   const calendarWeeks = useMemo(() => {
     const weeks: (typeof calendar)[] = [];
@@ -181,6 +208,20 @@ export function OverviewPane(props: Props) {
     }
     return weeks;
   }, [calendar]);
+  const calendarMonthLabel = useMemo(() => {
+    const y = calCursor.year;
+    const m = String(calCursor.month + 1).padStart(2, "0");
+    return loc.startsWith("zh") ? `${y}年${Number(m)}月` : `${y}-${m}`;
+  }, [calCursor.year, calCursor.month, loc]);
+  const calendarWeekdays = useMemo(
+    () =>
+      loc.startsWith("zh")
+        ? ["日", "一", "二", "三", "四", "五", "六"]
+        : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
+    [loc],
+  );
+  const calCanPrev = compareYearMonth(calCursor, calMin) > 0;
+  const calCanNext = compareYearMonth(calCursor, calMax) < 0;
 
   const branchRows = useMemo(() => {
     return [...props.branches]
@@ -227,7 +268,6 @@ export function OverviewPane(props: Props) {
 
   useEffect(() => {
     if (props.platform !== "local" || !props.repoPath) {
-      setLargeFiles([]);
       return;
     }
     let cancelled = false;
@@ -244,8 +284,35 @@ export function OverviewPane(props: Props) {
     };
   }, [props.platform, props.repoPath, changes.length]);
 
-  // Restore cached platform stats during render so switching GitHub/Gitee
-  // does not flash the loading empty state.
+  useEffect(() => {
+    if (!props.repoPath) {
+      setCommitDates([]);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .getCommitDates(props.repoPath)
+      .then((dates) => {
+        if (cancelled) return;
+        setCommitDates(dates);
+        const first = dates[0] ? yearMonthFromDateKey(dates[0]) : null;
+        if (first) {
+          setCalCursor((cur) => {
+            const now = new Date();
+            const max = { year: now.getFullYear(), month: now.getMonth() };
+            // Prefer current month; clamp so we never sit before repo creation.
+            return clampYearMonth(cur, first, max);
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCommitDates([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [props.repoPath, props.commits.length]);
+
   const activeStatsKey =
     props.platform !== "local" &&
     platformTarget?.owner &&
@@ -257,80 +324,144 @@ export function OverviewPane(props: Props) {
           platformTarget.repo,
         )
       : "";
-  if (statsSourceKeyRef.current !== activeStatsKey) {
-    statsSourceKeyRef.current = activeStatsKey;
-    const cached = activeStatsKey
-      ? overviewStatsCache.get(activeStatsKey)
-      : undefined;
-    setStats(cached?.stats ?? null);
-    setError(
-      props.platform !== "local" && platformTarget && !platformTarget.owner
-        ? i18n(loc, "overview.needRepo")
-        : null,
-    );
-    setLoading(Boolean(activeStatsKey) && !cached);
-  }
+
+  // Read cache synchronously on each render so platform switches never flash
+  // a loading empty state while waiting for useEffect.
+  const cachedForActive = activeStatsKey
+    ? overviewStatsCache.get(activeStatsKey)
+    : undefined;
+  const displayStats = activeStatsKey
+    ? (cachedForActive?.stats ?? null)
+    : null;
+  const displayLoading = Boolean(activeStatsKey) && !displayStats && loading;
+
+  useLayoutEffect(() => {
+    if (!activeStatsKey) {
+      setLoading(false);
+      setError(
+        props.platform !== "local" &&
+          platformTarget &&
+          !platformTarget.owner
+          ? i18n(loc, "overview.needRepo")
+          : null,
+      );
+      return;
+    }
+    const cached = overviewStatsCache.get(activeStatsKey);
+    if (cached) {
+      setError(null);
+      setLoading(false);
+    } else {
+      setLoading(true);
+      setError(null);
+    }
+  }, [activeStatsKey, props.platform, platformTarget, loc]);
 
   useEffect(() => {
-    if (props.platform === "local" || !platformTarget) {
-      return;
-    }
-    if (!platformTarget.owner || !platformTarget.repo) {
-      return;
-    }
-    if (!platformTarget.loggedIn) {
-      return;
-    }
-    const key = overviewStatsKey(
-      props.platform,
-      platformTarget.owner,
-      platformTarget.repo,
-    );
+    if (!activeStatsKey || !platformTarget) return;
+    if (!platformTarget.owner || !platformTarget.repo) return;
+    if (!platformTarget.loggedIn) return;
+
+    const key = activeStatsKey;
+    const platform = props.platform as "github" | "gitee";
     const cached = overviewStatsCache.get(key);
     const fresh =
       cached != null && Date.now() - cached.at < OVERVIEW_STATS_TTL_MS;
-    if (fresh) {
-      setStats(cached.stats);
-      setError(null);
-      setLoading(false);
-      return;
-    }
+    if (fresh) return;
 
     let cancelled = false;
     if (!cached) setLoading(true);
-    setError(null);
     void api
-      .getPlatformRepoStats(
-        props.platform,
-        platformTarget.owner,
-        platformTarget.repo,
-      )
+      .getPlatformRepoStats(platform, platformTarget.owner, platformTarget.repo)
       .then((data) => {
         overviewStatsCache.set(key, { stats: data, at: Date.now() });
-        if (!cancelled) {
-          setStats(data);
+        if (
+          !cancelled &&
+          overviewStatsKey(
+            platform,
+            platformTarget.owner,
+            platformTarget.repo,
+          ) === key
+        ) {
+          bumpCache();
+          setError(null);
           setLoading(false);
         }
       })
       .catch((e) => {
-        if (!cancelled) {
-          if (!cached) setStats(null);
-          setError(failureLine(e));
+        if (cancelled) return;
+        if (cached) {
           setLoading(false);
+          return;
         }
+        setError(failureLine(e));
+        setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [props.platform, platformTarget, loc]);
+  }, [activeStatsKey, props.platform, platformTarget]);
+
+  // Prefetch the other host so the first GitHub↔Gitee flip is also instant.
+  useEffect(() => {
+    const targets: {
+      platform: "github" | "gitee";
+      owner: string;
+      repo: string;
+      loggedIn: boolean;
+    }[] = [
+      {
+        platform: "github",
+        owner: props.githubOwner,
+        repo: props.githubRepo,
+        loggedIn: props.githubLoggedIn,
+      },
+      {
+        platform: "gitee",
+        owner: props.giteeOwner,
+        repo: props.giteeRepo,
+        loggedIn: props.giteeLoggedIn,
+      },
+    ];
+    for (const t of targets) {
+      if (!t.loggedIn || !t.owner.trim() || !t.repo.trim()) continue;
+      const key = overviewStatsKey(t.platform, t.owner, t.repo);
+      const cached = overviewStatsCache.get(key);
+      if (cached && Date.now() - cached.at < OVERVIEW_STATS_TTL_MS) continue;
+      void api
+        .getPlatformRepoStats(t.platform, t.owner, t.repo)
+        .then((data) => {
+          overviewStatsCache.set(key, { stats: data, at: Date.now() });
+          if (
+            props.platform === t.platform &&
+            overviewStatsKey(t.platform, t.owner, t.repo) === key
+          ) {
+            bumpCache();
+            setLoading(false);
+            setError(null);
+          }
+        })
+        .catch(() => {
+          /* prefetch is best-effort */
+        });
+    }
+  }, [
+    props.githubOwner,
+    props.githubRepo,
+    props.githubLoggedIn,
+    props.giteeOwner,
+    props.giteeRepo,
+    props.giteeLoggedIn,
+    props.platform,
+  ]);
 
   const contribMax = Math.max(
     1,
-    ...(stats?.contributors.map((c) => c.contributions) ?? [1]),
+    ...(displayStats?.contributors.map((c) => c.contributions) ?? [1]),
   );
   const largeMax = Math.max(1, ...largeFiles.map((f) => f.size));
-  const openIssuesOnly = stats
-    ? Math.max(0, stats.openIssues - (stats.openPrs ?? 0))
+  const openIssuesOnly = displayStats
+    ? Math.max(0, displayStats.openIssues - (displayStats.openPrs ?? 0))
     : 0;
 
   return (
@@ -454,15 +585,30 @@ export function OverviewPane(props: Props) {
 
             <div className={themeCardClass(skin)}>
               <h5>{i18n(loc, "overview.calendar")}</h5>
-              {calendar.every((d) => d.count === 0) ? (
-                <p className="muted small">{i18n(loc, "overview.noActivity")}</p>
-              ) : (
-                <ThemedCalendar
-                  skin={skin}
-                  weeks={calendarWeeks}
-                  ariaLabel={i18n(loc, "overview.calendar")}
-                />
-              )}
+              <ThemedCalendar
+                skin={skin}
+                weeks={calendarWeeks}
+                weekdays={calendarWeekdays}
+                monthLabel={calendarMonthLabel}
+                ariaLabel={i18n(loc, "overview.calendar")}
+                canPrev={calCanPrev}
+                canNext={calCanNext}
+                onPrev={() =>
+                  setCalCursor((c) =>
+                    clampYearMonth(shiftYearMonth(c, -1), calMin, calMax),
+                  )
+                }
+                onNext={() =>
+                  setCalCursor((c) =>
+                    clampYearMonth(shiftYearMonth(c, 1), calMin, calMax),
+                  )
+                }
+              />
+              {calendar.every((d) => !d.inMonth || d.count === 0) ? (
+                <p className="muted small" style={{ marginTop: "0.45rem" }}>
+                  {i18n(loc, "overview.noActivity")}
+                </p>
+              ) : null}
             </div>
 
             <div className={themeCardClass(skin, "parchment")}>
@@ -578,7 +724,7 @@ export function OverviewPane(props: Props) {
                 {i18n(loc, "overview.login")}
               </button>
             </div>
-          ) : loading ? (
+          ) : displayLoading ? (
             <div className={`${themeCardClass(skin)} overview-empty`}>
               <p className="muted">{i18n(loc, "overview.loading")}</p>
             </div>
@@ -599,15 +745,15 @@ export function OverviewPane(props: Props) {
                 </button>
               ) : null}
             </div>
-          ) : stats ? (
+          ) : displayStats ? (
             <>
               <div
                 className={`${themeCardClass(skin)} overview-platform-head`}
               >
                 <div>
-                  <strong>{stats.fullName || `${stats.owner}/${stats.repo}`}</strong>
-                  {stats.description ? (
-                    <p className="muted small overview-desc">{stats.description}</p>
+                  <strong>{displayStats.fullName || `${displayStats.owner}/${displayStats.repo}`}</strong>
+                  {displayStats.description ? (
+                    <p className="muted small overview-desc">{displayStats.description}</p>
                   ) : null}
                   <p className="muted small overview-caps">
                     {props.platform === "github"
@@ -616,10 +762,10 @@ export function OverviewPane(props: Props) {
                   </p>
                 </div>
                 <span className="muted small">
-                  {stats.privateRepo
+                  {displayStats.privateRepo
                     ? i18n(loc, "overview.private")
                     : i18n(loc, "overview.public")}
-                  {stats.language ? ` · ${stats.language}` : ""}
+                  {displayStats.language ? ` · ${displayStats.language}` : ""}
                 </span>
               </div>
 
@@ -628,13 +774,13 @@ export function OverviewPane(props: Props) {
                   className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
                 >
                   <span className="overview-stat-label">Stars</span>
-                  <strong className="overview-stat-value">{stats.stars}</strong>
+                  <strong className="overview-stat-value">{displayStats.stars}</strong>
                 </div>
                 <div
                   className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
                 >
                   <span className="overview-stat-label">Forks</span>
-                  <strong className="overview-stat-value">{stats.forks}</strong>
+                  <strong className="overview-stat-value">{displayStats.forks}</strong>
                 </div>
                 <div
                   className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
@@ -642,7 +788,7 @@ export function OverviewPane(props: Props) {
                   <span className="overview-stat-label">
                     {i18n(loc, "overview.watchers")}
                   </span>
-                  <strong className="overview-stat-value">{stats.watchers}</strong>
+                  <strong className="overview-stat-value">{displayStats.watchers}</strong>
                 </div>
                 <div
                   className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
@@ -674,18 +820,18 @@ export function OverviewPane(props: Props) {
                       onClick={() => props.onOpenCollab?.("prs")}
                     >
                       <span className="muted small">{i18n(loc, "overview.prs")}</span>
-                      <strong>{stats.openPrs ?? 0}</strong>
+                      <strong>{displayStats.openPrs ?? 0}</strong>
                     </button>
                   </div>
                   <div className="overview-board-stack" aria-hidden>
-                    {openIssuesOnly + (stats.openPrs ?? 0) > 0 ? (
+                    {openIssuesOnly + (displayStats.openPrs ?? 0) > 0 ? (
                       <>
                         <i
                           className="is-issues"
                           style={{
                             width: `${
                               (openIssuesOnly /
-                                Math.max(1, openIssuesOnly + (stats.openPrs ?? 0))) *
+                                Math.max(1, openIssuesOnly + (displayStats.openPrs ?? 0))) *
                               100
                             }%`,
                           }}
@@ -694,8 +840,8 @@ export function OverviewPane(props: Props) {
                           className="is-prs"
                           style={{
                             width: `${
-                              ((stats.openPrs ?? 0) /
-                                Math.max(1, openIssuesOnly + (stats.openPrs ?? 0))) *
+                              ((displayStats.openPrs ?? 0) /
+                                Math.max(1, openIssuesOnly + (displayStats.openPrs ?? 0))) *
                               100
                             }%`,
                           }}
@@ -709,12 +855,12 @@ export function OverviewPane(props: Props) {
 
                 <div className={themeCardClass(skin, "parchment")}>
                   <h5>{i18n(loc, "overview.languages")}</h5>
-                  {stats.languages.length === 0 ? (
+                  {displayStats.languages.length === 0 ? (
                     <p className="muted small">—</p>
                   ) : (
                     <>
                       <div className="overview-lang-stack" aria-hidden>
-                        {stats.languages.map((lang, i) => (
+                        {displayStats.languages.map((lang, i) => (
                           <i
                             key={lang.name}
                             title={`${lang.name} ${lang.percent.toFixed(1)}%`}
@@ -726,7 +872,7 @@ export function OverviewPane(props: Props) {
                         ))}
                       </div>
                       <ul className="overview-lang-legend">
-                        {stats.languages.map((lang, i) => (
+                        {displayStats.languages.map((lang, i) => (
                           <li key={lang.name}>
                             <span
                               className="overview-lang-dot"
@@ -747,11 +893,11 @@ export function OverviewPane(props: Props) {
 
                 <div className={themeCardClass(skin, "parchment")}>
                   <h5>{i18n(loc, "overview.contributors")}</h5>
-                  {stats.contributors.length === 0 ? (
+                  {displayStats.contributors.length === 0 ? (
                     <p className="muted small">—</p>
                   ) : (
                     <ul className="overview-hbars">
-                      {stats.contributors.map((c) => (
+                      {displayStats.contributors.map((c) => (
                         <li key={c.login}>
                           <div className="overview-hbar-meta">
                             <span>{c.login}</span>
@@ -773,13 +919,13 @@ export function OverviewPane(props: Props) {
                 {props.platform === "github" ? (
                   <div className={themeCardClass(skin)}>
                     <h5>{i18n(loc, "overview.actions")}</h5>
-                    {(stats.workflowRuns ?? []).length === 0 ? (
+                    {(displayStats.workflowRuns ?? []).length === 0 ? (
                       <p className="muted small">
                         {i18n(loc, "overview.actionsEmpty")}
                       </p>
                     ) : (
                       <ul className="overview-runs">
-                        {(stats.workflowRuns ?? []).map((run, i) => (
+                        {(displayStats.workflowRuns ?? []).map((run, i) => (
                           <li key={`${run.name}-${run.createdAt}-${i}`}>
                             <span
                               className={`overview-run-dot ${runTone(run.status, run.conclusion)}`}
@@ -812,9 +958,9 @@ export function OverviewPane(props: Props) {
 
               <p className="muted small overview-meta-foot">
                 {i18n(loc, "overview.defaultBranch")}:{" "}
-                {stats.defaultBranch || "—"}
-                {stats.pushedAt
-                  ? ` · ${i18n(loc, "overview.pushedAt")}: ${stats.pushedAt.slice(0, 10)}`
+                {displayStats.defaultBranch || "—"}
+                {displayStats.pushedAt
+                  ? ` · ${i18n(loc, "overview.pushedAt")}: ${displayStats.pushedAt.slice(0, 10)}`
                   : ""}
               </p>
             </>
