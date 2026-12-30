@@ -43,6 +43,32 @@ function isNetworkLabel(label?: string) {
   return /拉取|推送|获取|克隆|同步/.test(label ?? "");
 }
 
+/**
+ * getRepoExtras only returns local tags. Preserve remote-only rows and remotes[]
+ * from the previous enriched list so the Tags pane does not flash empty.
+ */
+function mergeTagsAfterExtras(
+  localTags: TagInfo[],
+  previous: TagInfo[],
+): TagInfo[] {
+  if (previous.length === 0) return localTags;
+  const prevByName = new Map(previous.map((t) => [t.name, t]));
+  const merged: TagInfo[] = localTags.map((t) => {
+    const prev = prevByName.get(t.name);
+    if (prev?.remotes && prev.remotes.length > 0) {
+      return { ...t, local: true, remotes: prev.remotes };
+    }
+    return { ...t, local: true, remotes: t.remotes ?? [] };
+  });
+  const localNames = new Set(localTags.map((t) => t.name));
+  for (const prev of previous) {
+    if (prev.local === false && !localNames.has(prev.name)) {
+      merged.push(prev);
+    }
+  }
+  return merged;
+}
+
 type SetNotice = (text: string | null, sticky?: boolean) => void;
 
 export function useRepoActions(opts: {
@@ -202,7 +228,7 @@ export function useRepoActions(opts: {
             startTransition(() => {
               setCommits(extras.commits);
               setStashes(extras.stashes);
-              setTags(extras.tags);
+              setTags((prev) => mergeTagsAfterExtras(extras.tags, prev));
             });
             if (coreForCache) saveRepoCache(path, coreForCache, extras);
           })
@@ -262,7 +288,7 @@ export function useRepoActions(opts: {
               startTransition(() => {
                 setCommits(extras.commits);
                 setStashes(extras.stashes);
-                setTags(extras.tags);
+                setTags((prev) => mergeTagsAfterExtras(extras.tags, prev));
               });
             })
             .catch(() => {});

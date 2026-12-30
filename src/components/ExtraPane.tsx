@@ -143,6 +143,8 @@ interface Props {
   onPushAllTags: (remote: string) => void;
   onDeleteTag: (name: string) => void;
   onDeleteRemoteTag: (name: string, remote: string) => void;
+  /** Delete local (if any) + every remote that currently has the tag. */
+  onDeleteTagEverywhere?: (tag: TagInfo) => void;
   /** Optional: refresh tag list with remote presence (Tags pane). */
   onTagsEnriched?: (tags: TagInfo[]) => void;
   remotes?: RemoteInfo[];
@@ -226,6 +228,7 @@ function TagsPaneView({
   onPushAllTags,
   onDeleteTag,
   onDeleteRemoteTag,
+  onDeleteTagEverywhere,
   remotes,
   repoPath,
   onTagsEnriched,
@@ -242,18 +245,22 @@ function TagsPaneView({
   onPushAllTags: (remote: string) => void;
   onDeleteTag: (name: string) => void;
   onDeleteRemoteTag: (name: string, remote: string) => void;
+  onDeleteTagEverywhere?: (tag: TagInfo) => void;
   remotes: RemoteInfo[];
   repoPath?: string | null;
   onTagsEnriched?: (tags: TagInfo[]) => void;
 }) {
+  const enrichGenRef = useRef(0);
+
   useEffect(() => {
     const path = repoPath?.trim();
     if (!path || !onTagsEnriched) return;
     let cancelled = false;
+    const gen = ++enrichGenRef.current;
     void api
       .getTags(path, true)
       .then((next) => {
-        if (!cancelled) onTagsEnriched(next);
+        if (!cancelled && gen === enrichGenRef.current) onTagsEnriched(next);
       })
       .catch(() => {
         /* keep local tags from extras */
@@ -442,6 +449,19 @@ function TagsPaneView({
                         )}
                       </button>
                     ))}
+                  <button
+                    type="button"
+                    className="pane-btn pane-btn--danger pane-btn--sm"
+                    disabled={busy || !isLocal}
+                    title={
+                      isLocal
+                        ? i18n(loc, "tags.deleteLocalConfirm").split("\n")[0]
+                        : i18n(loc, "tags.noLocalHint")
+                    }
+                    onClick={() => onDeleteTag(tag.name)}
+                  >
+                    {i18n(loc, "tags.delete")}
+                  </button>
                   {present.map((r) => (
                     <button
                       key={`delr:${tag.name}:${r.remote}`}
@@ -457,16 +477,18 @@ function TagsPaneView({
                       )}
                     </button>
                   ))}
-                  {isLocal && (
-                    <button
-                      type="button"
-                      className="pane-btn pane-btn--danger pane-btn--sm"
-                      disabled={busy}
-                      onClick={() => onDeleteTag(tag.name)}
-                    >
-                      {i18n(loc, "tags.delete")}
-                    </button>
-                  )}
+                  {onDeleteTagEverywhere &&
+                    (isLocal || present.length > 0) && (
+                      <button
+                        type="button"
+                        className="pane-btn pane-btn--danger pane-btn--sm"
+                        disabled={busy}
+                        title={i18n(loc, "tags.deleteAllTitle")}
+                        onClick={() => onDeleteTagEverywhere(tag)}
+                      >
+                        {i18n(loc, "tags.deleteAll")}
+                      </button>
+                    )}
                 </div>
               </li>
             );
@@ -1184,6 +1206,7 @@ export function ExtraPane(props: Props) {
           onPushAllTags={props.onPushAllTags}
           onDeleteTag={props.onDeleteTag}
           onDeleteRemoteTag={props.onDeleteRemoteTag}
+          onDeleteTagEverywhere={props.onDeleteTagEverywhere}
           remotes={props.remotes || []}
           repoPath={props.overviewRepoPath ?? null}
           onTagsEnriched={props.onTagsEnriched}

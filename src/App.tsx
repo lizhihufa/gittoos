@@ -4966,6 +4966,51 @@ export default function App() {
               },
             );
           }}
+          onDeleteTagEverywhere={(tag) => {
+            if (!ensureFeature("push")) return;
+            const isLocal = tag.local !== false;
+            const present = tag.remotes || [];
+            const targets = [
+              ...(isLocal ? [i18n(loc, "tags.deleteAllLocal")] : []),
+              ...present.map((r) => r.platform || r.remote),
+            ];
+            if (targets.length === 0) return;
+            withConfirm(
+              i18n(loc, "tags.deleteAllConfirm")
+                .replace("{name}", tag.name)
+                .replace("{targets}", targets.join("、")),
+              () => {
+                // Drop the row immediately so extras refresh cannot blank the list.
+                setTags((prev) => prev.filter((t) => t.name !== tag.name));
+                void runAction(async () => {
+                  const notes: string[] = [];
+                  for (const r of present) {
+                    try {
+                      notes.push(
+                        await api.tagDeleteRemote(repoPath, tag.name, r.remote),
+                      );
+                    } catch (e) {
+                      notes.push(`${r.platform || r.remote}：${failureLine(e)}`);
+                    }
+                  }
+                  if (isLocal) {
+                    try {
+                      notes.push(await api.tagDelete(repoPath, tag.name));
+                    } catch (e) {
+                      notes.push(`本地：${failureLine(e)}`);
+                    }
+                  }
+                  return notes.filter(Boolean).join("\n") || "已删除";
+                }, `正在全删标签 ${tag.name}…`).then((ok) => {
+                  if (!ok || !repoPath) return;
+                  void api
+                    .getTags(repoPath, true)
+                    .then(setTags)
+                    .catch(() => {});
+                });
+              },
+            );
+          }}
           terminalText={terminal}
           onClearTerminal={() => setTerminal("")}
           terminalWallpaperUrl={terminalWallpaperUrl}
