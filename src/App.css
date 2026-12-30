@@ -1736,7 +1736,8 @@ html[data-scheme="dark"] .hunk-lines .diff-line--selected {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--sidebar) 1fr;
+  /* Keep left–right even when narrow; shrink sidebar instead of stacking. */
+  grid-template-columns: minmax(220px, var(--sidebar)) minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -2253,18 +2254,105 @@ body.is-col-resizing * {
   border-bottom: 1px solid var(--line);
 }
 
+.panel.stash-pane.pad-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stash-toolbar {
+  flex-shrink: 0;
+}
+
+.stash-hint {
+  margin: 0 0 0.55rem;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.stash-create {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.stash-create input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0.45rem 0.65rem;
+  background: var(--control-bg);
+  color: var(--text);
+}
+
+.stash-create .pane-btn {
+  flex-shrink: 0;
+}
+
+.stash-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+  overflow: hidden;
+}
+
+/* Viewing a stash: keep list | content side-by-side (never stack). */
+.stash-pane.is-previewing .stash-body {
+  grid-template-columns: minmax(15rem, 22rem) minmax(0, 1fr);
+}
+
+.stash-list-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.stash-list-head {
+  margin: 0 0 0.4rem;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.stash-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+
 .stash-preview {
-  margin: 0.5rem 0 0.75rem;
+  margin: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
   overflow: hidden;
-  max-height: 240px;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--panel);
 }
 
 .stash-preview .diff {
   flex: 1;
+  min-height: 0;
   overflow: auto;
 }
 
@@ -2480,11 +2568,46 @@ body.is-col-resizing * {
 
 .stash-row {
   display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-  align-items: center;
-  padding: 0.55rem 0.75rem;
-  border-bottom: 1px solid #ece7de;
+  flex-direction: column;
+  gap: 0.4rem;
+  align-items: stretch;
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.stash-row:last-child {
+  border-bottom: none;
+}
+
+.stash-row-msg {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.stash-row-ref {
+  display: inline-block;
+  margin-right: 0.4rem;
+  font-family: Consolas, "Courier New", monospace;
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.stash-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  width: 100%;
+}
+
+.stash-row-actions .pane-btn {
+  width: auto;
+  flex: 0 0 auto;
+  flex-direction: row;
+  text-align: center;
+  border-bottom: none;
 }
 
 .diff-panel {
@@ -6560,7 +6683,12 @@ button.release-row-pick:hover strong {
 }
 
 .stash-option {
-  margin: 0.35rem 0 0.55rem;
+  margin: 0.45rem 0 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 12.5px;
+  color: var(--text);
 }
 
 .commit-panel textarea,
@@ -7884,15 +8012,15 @@ html[data-scheme="dark"] .notice-box {
   justify-content: flex-end;
 }
 
+/* Narrow window: keep left–right layout (do not stack sidebar above content). */
 @media (max-width: 900px) {
   .main {
-    grid-template-columns: 1fr;
-    grid-template-rows: 45% 55%;
+    grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
   }
 
   .sidebar {
-    border-right: none;
-    border-bottom: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    border-bottom: none;
   }
 }
 

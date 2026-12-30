@@ -1099,97 +1099,118 @@ export function ExtraPane(props: Props) {
         </div>
       )}
       {props.pane === "stash" && (
-        <div className="panel pad-block">
-          <div className="new-branch">
-            <input
-              value={props.stashMessage}
-              onChange={(e) => props.onStashMessage(e.target.value)}
-              placeholder={i18n(loc, "stash.msgPh")}
-            />
-            <button
-              type="button"
-              className="primary"
-              disabled={props.busy}
-              onClick={props.onStash}
-            >
-              {i18n(loc, "stash.do")}
-            </button>
-          </div>
-          <label className="check stash-option">
-            <input
-              type="checkbox"
-              checked={props.stashIncludeUntracked}
-              onChange={(e) => props.onStashIncludeUntracked(e.target.checked)}
-              disabled={props.busy}
-            />
-            {i18n(loc, "stash.includeUntracked")}
-          </label>
-          {props.stashPreview ? (
-            <div className="stash-preview">
-              <div className="history-detail-head">
-                <strong>{i18n(loc, "stash.content")}</strong>
-                <button
-                  type="button"
-                  className="pane-btn pane-btn--sm"
-                  onClick={props.onClearStashPreview}
-                >
-                  {i18n(loc, "stash.close")}
-                </button>
-              </div>
-              <DiffLines
-                className="diff patch"
-                text={props.stashPreview}
-                empty={i18n(loc, "stash.emptyDiff")}
+        <div
+          className={`panel pad-block stash-pane${
+            props.stashPreview ? " is-previewing" : ""
+          }`}
+        >
+          <div className="stash-toolbar">
+            <p className="stash-hint muted">{i18n(loc, "stash.hint")}</p>
+            <div className="stash-create">
+              <input
+                value={props.stashMessage}
+                onChange={(e) => props.onStashMessage(e.target.value)}
+                placeholder={i18n(loc, "stash.msgPh")}
+                aria-label={i18n(loc, "stash.msgPh")}
               />
+              <button
+                type="button"
+                className="pane-btn pane-btn--primary"
+                disabled={props.busy}
+                onClick={props.onStash}
+              >
+                {i18n(loc, "stash.do")}
+              </button>
             </div>
-          ) : null}
-          <ul className="record-list">
-            {props.stashes.length === 0 && (
-              <li className="muted pad">
-                {i18n(loc, "stash.empty")}
-              </li>
-            )}
-            {props.stashes.map((stash) => (
-              <li key={stash.index} className="stash-row">
-                <span>
-                  stash@{`{${stash.index}}`} {stash.message}
-                </span>
-                <span className="row-actions">
+            <label className="check stash-option">
+              <input
+                type="checkbox"
+                checked={props.stashIncludeUntracked}
+                onChange={(e) =>
+                  props.onStashIncludeUntracked(e.target.checked)
+                }
+                disabled={props.busy}
+              />
+              {i18n(loc, "stash.includeUntracked")}
+            </label>
+          </div>
+          <div className="stash-body">
+            <div className="stash-list-col">
+              <div className="stash-list-head">{i18n(loc, "stash.list")}</div>
+              <ul className="stash-list">
+                {props.stashes.length === 0 && (
+                  <li className="muted pad">{i18n(loc, "stash.empty")}</li>
+                )}
+                {props.stashes.map((stash) => (
+                  <li key={stash.index} className="stash-row">
+                    <span className="stash-row-msg" title={stash.message}>
+                      <span className="stash-row-ref">
+                        stash@{`{${stash.index}}`}
+                      </span>
+                      {stash.message}
+                    </span>
+                    <span className="stash-row-actions">
+                      <button
+                        type="button"
+                        className="pane-btn pane-btn--sm pane-btn--soft"
+                        disabled={props.busy}
+                        title={i18n(loc, "stash.viewTitle")}
+                        onClick={() => props.onShowStash(stash.index)}
+                      >
+                        {i18n(loc, "stash.view")}
+                      </button>
+                      <button
+                        type="button"
+                        className="pane-btn pane-btn--sm pane-btn--soft"
+                        disabled={props.busy}
+                        title={i18n(loc, "stash.applyTitle")}
+                        onClick={() => props.onApplyStash(stash.index)}
+                      >
+                        {i18n(loc, "stash.apply")}
+                      </button>
+                      <button
+                        type="button"
+                        className="pane-btn pane-btn--sm pane-btn--soft"
+                        disabled={props.busy}
+                        title={i18n(loc, "stash.popTitle")}
+                        onClick={() => props.onPopStash(stash.index)}
+                      >
+                        {i18n(loc, "stash.pop")}
+                      </button>
+                      <button
+                        type="button"
+                        className="pane-btn pane-btn--sm pane-btn--danger"
+                        disabled={props.busy}
+                        title={i18n(loc, "stash.dropTitle")}
+                        onClick={() => props.onDropStash(stash.index)}
+                      >
+                        {i18n(loc, "stash.drop")}
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {props.stashPreview ? (
+              <div className="stash-preview">
+                <div className="history-detail-head">
+                  <strong>{i18n(loc, "stash.content")}</strong>
                   <button
                     type="button"
-                    disabled={props.busy}
-                    title={i18n(loc, "stash.viewTitle")}
-                    onClick={() => props.onShowStash(stash.index)}
+                    className="pane-btn pane-btn--sm pane-btn--ghost"
+                    onClick={props.onClearStashPreview}
                   >
-                    {i18n(loc, "stash.view")}
+                    {i18n(loc, "stash.close")}
                   </button>
-                  <button
-                    type="button"
-                    disabled={props.busy}
-                    title={i18n(loc, "stash.applyTitle")}
-                    onClick={() => props.onApplyStash(stash.index)}
-                  >
-                    {i18n(loc, "stash.apply")}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={props.busy}
-                    onClick={() => props.onPopStash(stash.index)}
-                  >
-                    {i18n(loc, "stash.pop")}
-                  </button>
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={props.busy}
-                    onClick={() => props.onDropStash(stash.index)}
-                  >
-                    {i18n(loc, "stash.drop")}
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
+                </div>
+                <DiffLines
+                  className="diff patch"
+                  text={props.stashPreview}
+                  empty={i18n(loc, "stash.emptyDiff")}
+                />
+              </div>
+            ) : null}
+          </div>
         </div>
       )}
       {props.pane === "tags" && (
