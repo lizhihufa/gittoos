@@ -4,7 +4,7 @@
 
 - **作者**：理智护发
 - **邮箱**：lizhihufa@163.com
-- **当前版本**：1.6.9
+- **当前版本**：0.1.5
 - **安装包（百度网盘）**：青枝git小工具  
   链接：https://pan.baidu.com/s/1kzrg41M9558oOi0DSV8ynA?pwd=j5tn  
   提取码：`j5tn`
@@ -16,7 +16,7 @@
 
 ### Windows
 
-1. 下载安装包：`qingzhi_<版本>_x64-setup.exe`（例如 `qingzhi_1.6.9_x64-setup.exe`）
+1. 下载安装包：`qingzhi_<版本>_x64-setup.exe`（例如 `qingzhi_0.1.5_x64-setup.exe`）
 2. 双击运行；可自选安装路径。若已安装旧版会先卸载再安装。
 3. 安装包已内嵌 WebView2。若仍提示缺少运行时，首次启动会尝试自动安装；也可手动安装：https://go.microsoft.com/fwlink/p/?LinkId=2124703
 
@@ -26,14 +26,14 @@
 
 Linux 安装包为英文名 **`qingzhi`**（`.deb`），例如：
 
-`qingzhi_1.6.9_amd64.deb`
+`qingzhi_0.1.5_amd64.deb`
 
 **推荐用 apt 安装**（会自动安装 WebKitGTK 等依赖，一般不必再手动装环境）：
 
 ```bash
 # 进入 .deb 所在目录后执行
 sudo apt update
-sudo apt install ./qingzhi_1.6.9_amd64.deb
+sudo apt install ./qingzhi_0.1.5_amd64.deb
 ```
 
 将文件名换成你下载的实际版本即可。
@@ -64,17 +64,44 @@ sudo apt remove qingzhi
 | 界面 | React + TypeScript + Tailwind CSS |
 | Git | 本机 `git`（Windows 为 Git for Windows） |
 
-## 主要功能（v1.6.9）
+## 主要功能（v0.1.5）
+
+### 仓库与日常 Git
 
 - 打开 / 初始化 / 克隆（可选分支、浅克隆）；多仓库标签页；最近打开
-- 未暂存 / 已暂存、按块/按行暂存与放弃、加入 `.gitignore`、内置冲突编辑器、冲突继续 / 变基跳过 / 放弃
-- 提交、修改上次、撤销上次；分支切换 / 新建 / 重命名 / 删除 / 合并 / 变基 / 交互变基 / 设上游
+- 未暂存 / 已暂存、按块/按行暂存与放弃、加入 `.gitignore`
+- 内置冲突编辑器；冲突继续 / 变基跳过 / 放弃
+- 提交、修改上次、撤销上次
+- 分支：切换 / 新建 / 重命名 / 删除 / 合并 / 变基 / 交互变基 / 设上游
 - 获取、拉取（合并 / 变基）、推送（指定远程 / 同步另一平台 / 强制推送）
 - 同步方式可选：应用内再推，或 GitHub Actions 双向镜像（一键安装）
-- 历史：搜索、拣选 / 还原 / 检出 / 重置、引用比较、单文件历史、blame、reflog
-- 储藏、标签、终端；GitHub / Gitee **Release** 与 **Wiki** 管理（本地落在项目 `.wiki/`，主仓库自动忽略）
-- 外观：多主题风格 / 配色 / 壁纸 / 光标与拖尾等特效；行为偏好（默认页、面板顺序、允许复制等）
-- GitHub / Gitee 登录与权限开关；耗时 Git 后台执行 + 超时看门狗
+- 储藏、标签（本地 / 远程）、内置终端
+
+### 历史与排查
+
+- 提交历史：搜索（支持 `author:` / `branch:` 前缀）、提交图、拣选 / 还原 / 检出 / 重置、引用比较、单文件历史、blame
+- **操作记录（reflog）**：按检出 / 提交 / 重置 / 拉取等动作分类展示，可搜索；点选查看改动，右键检出 / 重置
+- **操作日志**：记录本机提交 / 推送 / 拉取等结果；失败的推送 / 拉取 / 获取可一键重试
+
+### 概览与双平台
+
+- **概览**：本地分支 / 同步领先落后 / 改动统计 / `.git` 对象体积约计
+- 贡献月历（从仓库首提交起可翻月）、作者与活动、变更目录热力、大文件与网络耗时
+- GitHub / Gitee 平台概览缓存切换（星标、语言、贡献者、工作流等）
+- 概览可从当前分支一键跳转协作页开 PR
+
+### 托管与协作
+
+- GitHub / Gitee 登录与功能权限开关
+- **Release**、**Wiki**（本地 `.wiki/`，主仓自动忽略）、**GitHub Pages**
+- **协作**：成员 / PR / Issue；从当前分支创建 PR（可先推送再开单）
+
+### 外观与偏好
+
+- 主题风格（青枝 / 科技感 / 水墨 / 赛博 / 奇幻 / **自定义**）
+- 自定义配色与壁纸会自动保存；切到预设主题不删壁纸，切回自定义即恢复
+- 加载页 / 终端背景、面板透明度、字号、语言（中/英）
+- 行为偏好：默认页、右侧面板顺序与开关、允许复制、提交图开关等
 
 完整操作表见 [使用说明书.md](./使用说明书.md)。
 
@@ -121,9 +148,11 @@ npm run tauri:build:linux   # 需在 Linux / WSL 环境
 ```text
 src/                  React 界面
 src-tauri/            Tauri 与 Git 命令层
-src-tauri/src/git/    status / diff / commit / branch / remote
+src-tauri/src/git/    status / diff / commit / branch / remote / reflog
+src-tauri/src/collab/ GitHub / Gitee 协作 API
 packager/             一键打包工具页面
 启动打包工具.bat      打开打包工具
+docs/                 站点 / 落地页资源
 .wiki/                本地 Wiki 检出（已写入 .gitignore，勿提交进主仓）
 ```
 

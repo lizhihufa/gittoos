@@ -248,17 +248,3 @@ export function laneColor(index: number): string {
   ]!;
 }
 
-/** Stable color for branch / tag badges (SourceTree-style chips). */
-export function colorForLabel(label: string): string {
-  const lower = label.toLowerCase();
-  if (lower.startsWith("head") || lower === "master" || lower === "main") {
-    return LANE_COLORS[0]!;
-  }
-  if (lower.includes("master") || lower.includes("main")) return LANE_COLORS[0]!;
-  if (lower.startsWith("tag:")) return LANE_COLORS[4]!;
-  let h = 0;
-  for (let i = 0; i < lower.length; i++) {
-    h = (h * 33 + lower.charCodeAt(i)) >>> 0;
-  }
-  return LANE_COLORS[1 + (h % (LANE_COLORS.length - 1))]!;
-}

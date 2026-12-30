@@ -90,7 +90,10 @@ type Props = {
   platform: OverviewPlatform;
   onPlatform: (p: OverviewPlatform) => void;
   onOpenAuth: (provider: "github" | "gitee") => void;
-  onOpenCollab?: (tab: "members" | "prs" | "issues") => void;
+  onOpenCollab?: (
+    tab: "members" | "prs" | "issues",
+    opts?: { createPr?: boolean },
+  ) => void;
 };
 
 function dayKey(dateStr: string): string {
@@ -178,20 +181,21 @@ export function OverviewPane(props: Props) {
   const heatMax = Math.max(1, ...heatRows.map((r) => r.count));
 
   const [commitDates, setCommitDates] = useState<string[]>([]);
+  const [gitSizeBytes, setGitSizeBytes] = useState<number | null>(null);
   const [calCursor, setCalCursor] = useState<YearMonth>(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
   });
-  const calMax = useMemo<YearMonth>(() => {
+  const calMax: YearMonth = (() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
-  }, []);
+  })();
   const calMin = useMemo<YearMonth>(() => {
     const first = commitDates[0]
       ? yearMonthFromDateKey(commitDates[0])
       : null;
     return first ?? calMax;
-  }, [commitDates, calMax]);
+  }, [commitDates, calMax.year, calMax.month]);
   const calendar = useMemo(
     () =>
       buildMonthCalendar(
@@ -287,6 +291,7 @@ export function OverviewPane(props: Props) {
   useEffect(() => {
     if (!props.repoPath) {
       setCommitDates([]);
+      setGitSizeBytes(null);
       return;
     }
     let cancelled = false;
@@ -307,6 +312,14 @@ export function OverviewPane(props: Props) {
       })
       .catch(() => {
         if (!cancelled) setCommitDates([]);
+      });
+    void api
+      .getRepoGitSize(props.repoPath)
+      .then((n) => {
+        if (!cancelled) setGitSizeBytes(n);
+      })
+      .catch(() => {
+        if (!cancelled) setGitSizeBytes(null);
       });
     return () => {
       cancelled = true;
@@ -391,6 +404,8 @@ export function OverviewPane(props: Props) {
       .catch((e) => {
         if (cancelled) return;
         if (cached) {
+          // Keep cached stats; soft-warn without replacing the whole pane.
+          setError(`cached:${failureLine(e)}`);
           setLoading(false);
           return;
         }
@@ -522,6 +537,17 @@ export function OverviewPane(props: Props) {
                   ? `${i18n(loc, "overview.operation")}: ${status.operation}`
                   : i18n(loc, "overview.syncHint")}
               </span>
+              {props.onOpenCollab && status?.branch && !status.isDetached ? (
+                <button
+                  type="button"
+                  className="pane-btn pane-btn--soft pane-btn--sm overview-stat-action"
+                  onClick={() =>
+                    props.onOpenCollab?.("prs", { createPr: true })
+                  }
+                >
+                  {i18n(loc, "overview.openPr")}
+                </button>
+              ) : null}
               {skin === "fantasy" ? <FantasyStatCrystals /> : null}
             </div>
             <div
@@ -543,13 +569,20 @@ export function OverviewPane(props: Props) {
               className={`overview-stat${isSkinnedTheme(skin) ? " overview-stat--crystal" : ""}`}
             >
               <span className="overview-stat-label">
-                {i18n(loc, "overview.commits")}
+                {i18n(loc, "overview.gitSize")}
               </span>
               <strong className="overview-stat-value">
-                {props.commits.length}
+                {gitSizeBytes == null
+                  ? "—"
+                  : gitSizeBytes < 1024 * 1024
+                    ? formatBytes(gitSizeBytes)
+                    : `${(gitSizeBytes / (1024 * 1024)).toFixed(1)} MB`}
               </strong>
               <span className="muted small">
-                {i18n(loc, "overview.commitsHint")}
+                {i18n(loc, "overview.gitSizeHint").replace(
+                  "{n}",
+                  String(props.commits.length),
+                )}
               </span>
               {skin === "fantasy" ? <FantasyStatCrystals /> : null}
             </div>
@@ -728,25 +761,16 @@ export function OverviewPane(props: Props) {
             <div className={`${themeCardClass(skin)} overview-empty`}>
               <p className="muted">{i18n(loc, "overview.loading")}</p>
             </div>
-          ) : error ? (
-            <div className={`${themeCardClass(skin)} overview-empty`}>
-              <p className="overview-error">{error}</p>
-              {/请先登录|Sign in|登录/i.test(error) ? (
-                <button
-                  type="button"
-                  className="pane-btn pane-btn--primary pane-btn--sm"
-                  onClick={() =>
-                    props.onOpenAuth(
-                      props.platform === "gitee" ? "gitee" : "github",
-                    )
-                  }
-                >
-                  {i18n(loc, "overview.login")}
-                </button>
-              ) : null}
-            </div>
           ) : displayStats ? (
             <>
+              {error?.startsWith("cached:") ? (
+                <p className="muted small overview-cache-warn">
+                  {i18n(loc, "overview.cacheStale").replace(
+                    "{error}",
+                    error.slice("cached:".length),
+                  )}
+                </p>
+              ) : null}
               <div
                 className={`${themeCardClass(skin)} overview-platform-head`}
               >
@@ -964,6 +988,25 @@ export function OverviewPane(props: Props) {
                   : ""}
               </p>
             </>
+          ) : error ? (
+            <div className={`${themeCardClass(skin)} overview-empty`}>
+              <p className="overview-error">
+                {error.startsWith("cached:") ? error.slice("cached:".length) : error}
+              </p>
+              {/请先登录|Sign in|登录/i.test(error) ? (
+                <button
+                  type="button"
+                  className="pane-btn pane-btn--primary pane-btn--sm"
+                  onClick={() =>
+                    props.onOpenAuth(
+                      props.platform === "gitee" ? "gitee" : "github",
+                    )
+                  }
+                >
+                  {i18n(loc, "overview.login")}
+                </button>
+              ) : null}
+            </div>
           ) : (
             <div className={`${themeCardClass(skin)} overview-empty`}>
               <p className="muted">{i18n(loc, "overview.needRepo")}</p>

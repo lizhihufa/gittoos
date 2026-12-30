@@ -25,7 +25,7 @@ use git::{
     delete_branch, delete_remote_branch, delete_remote_tag, delete_tag, discard_paths, ensure_git,
     blame_file, fetch, file_diff, git_info, init_repository, is_repository, list_branches,
     list_commit_dates, list_commits, list_file_commits, list_reflog, list_remote_branches,
-    list_remotes, list_stashes,
+    list_remotes, list_stashes, repo_git_size_bytes,
     list_rebase_todo, list_tags, list_tags_with_remotes, merge_branch, publish_hosting_remotes, pull, push_all_tags,
     push_tag, push_with_options, read_identity, read_workdir_file, rebase_branch,
     rebase_interactive, remove_remote, rename_branch, repo_status, repo_status_light_nonblocking,
@@ -1910,6 +1910,12 @@ fn get_commit_dates(state: State<'_, AppState>, path: String) -> Result<Vec<Stri
 }
 
 #[tauri::command]
+fn get_repo_git_size(state: State<'_, AppState>, path: String) -> Result<u64, String> {
+    let repo = repo_path(&path)?;
+    with_git_quiet(|| with_git(&state, |git| repo_git_size_bytes(git, &repo)))
+}
+
+#[tauri::command]
 async fn get_commit_patch(
     state: State<'_, AppState>,
     path: String,
@@ -3291,6 +3297,7 @@ pub fn run() {
             publish_remotes,
             get_commits,
             get_commit_dates,
+            get_repo_git_size,
             get_commit_patch,
             get_stashes,
             create_stash,

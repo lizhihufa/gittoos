@@ -96,28 +96,3 @@ export function buildMonthCalendar(
   return days;
 }
 
-/** Last `weeks` weeks of contribution density (legacy heatmap). */
-export function buildContribCalendar(
-  commits: CommitInfo[],
-  weeks = 26,
-): Omit<CalendarDay, "dayOfMonth" | "inMonth">[] {
-  const map = buildCommitCountMap(commits);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const start = new Date(today);
-  start.setDate(start.getDate() - weeks * 7 + 1);
-  start.setDate(start.getDate() - start.getDay());
-
-  const days: Omit<CalendarDay, "dayOfMonth" | "inMonth">[] = [];
-  const cursor = new Date(start);
-  const end = new Date(today);
-  end.setDate(end.getDate() + (6 - end.getDay()));
-
-  while (cursor <= end) {
-    const key = ymd(cursor);
-    const count = map.get(key) ?? 0;
-    days.push({ date: key, count, level: levelForCount(count) });
-    cursor.setDate(cursor.getDate() + 1);
-  }
-  return days;
-}

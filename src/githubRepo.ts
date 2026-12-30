@@ -84,5 +84,3 @@ export function parseGiteeOwnerRepo(
 export function formatGithubOwnerRepo(owner: string, repo: string): string {
   return `${owner}/${repo}`;
 }
-
-export const formatOwnerRepo = formatGithubOwnerRepo;

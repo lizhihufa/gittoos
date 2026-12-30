@@ -6,11 +6,14 @@ import {
   getOpLog,
   subscribeOpLog,
   type OpLogEntry,
+  type OpLogRetry,
 } from "../opLogStore";
 
 type Props = {
   locale?: string;
   repoPath?: string | null;
+  busy?: boolean;
+  onRetry?: (retry: OpLogRetry, entry: OpLogEntry) => void | Promise<void>;
 };
 
 export function OpLogPane(props: Props) {
@@ -21,9 +24,15 @@ export function OpLogPane(props: Props) {
   useEffect(() => subscribeOpLog(() => setEntries(getOpLog())), []);
 
   const repo = props.repoPath?.trim() || "";
-  const visible = onlyCurrent && repo
-    ? entries.filter((e) => !e.repoPath || e.repoPath === repo)
-    : entries;
+  const norm = (p: string) =>
+    p.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const repoKey = repo ? norm(repo) : "";
+  const visible =
+    onlyCurrent && repoKey
+      ? entries.filter(
+          (e) => Boolean(e.repoPath) && norm(e.repoPath!) === repoKey,
+        )
+      : entries;
 
   return (
     <div className="panel oplog-pane">
@@ -56,36 +65,57 @@ export function OpLogPane(props: Props) {
         <div className="oplog-empty muted">{i18n(loc, "oplog.empty")}</div>
       ) : (
         <ul className="oplog-list">
-          {visible.map((e) => (
-            <li
-              key={e.id}
-              className={`oplog-row${e.ok ? " is-ok" : " is-fail"}`}
-            >
-              <div className="oplog-row-main">
-                <span className="oplog-status" aria-hidden>
-                  {e.ok ? "✓" : "✕"}
-                </span>
-                <div className="oplog-row-text">
-                  <strong>{e.label}</strong>
-                  {e.detail ? (
-                    <span className="muted small oplog-detail" title={e.detail}>
-                      {e.detail}
+          {visible.map((e) => {
+            const canRetry =
+              !e.ok &&
+              Boolean(e.retry) &&
+              Boolean(props.onRetry) &&
+              (!e.repoPath ||
+                !repoKey ||
+                norm(e.repoPath) === repoKey);
+            return (
+              <li
+                key={e.id}
+                className={`oplog-row${e.ok ? " is-ok" : " is-fail"}`}
+              >
+                <div className="oplog-row-main">
+                  <span className="oplog-status" aria-hidden>
+                    {e.ok ? "✓" : "✕"}
+                  </span>
+                  <div className="oplog-row-text">
+                    <strong>{e.label}</strong>
+                    {e.detail ? (
+                      <span className="muted small oplog-detail" title={e.detail}>
+                        {e.detail}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="oplog-row-meta muted small">
+                  <time dateTime={new Date(e.at).toISOString()}>
+                    {formatOpLogTime(e.at, loc)}
+                  </time>
+                  {e.repoPath && !(onlyCurrent && repo) ? (
+                    <span className="oplog-repo" title={e.repoPath}>
+                      {e.repoPath.replace(/^.*[\\/]/, "")}
                     </span>
                   ) : null}
+                  {canRetry ? (
+                    <button
+                      type="button"
+                      className="pane-btn pane-btn--soft pane-btn--sm"
+                      disabled={props.busy}
+                      onClick={() => {
+                        if (e.retry) void props.onRetry?.(e.retry, e);
+                      }}
+                    >
+                      {i18n(loc, "oplog.retry")}
+                    </button>
+                  ) : null}
                 </div>
-              </div>
-              <div className="oplog-row-meta muted small">
-                <time dateTime={new Date(e.at).toISOString()}>
-                  {formatOpLogTime(e.at, loc)}
-                </time>
-                {e.repoPath && !(onlyCurrent && repo) ? (
-                  <span className="oplog-repo" title={e.repoPath}>
-                    {e.repoPath.replace(/^.*[\\/]/, "")}
-                  </span>
-                ) : null}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

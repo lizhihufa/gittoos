@@ -6,10 +6,6 @@ let clipboardPatched = false;
 /** Native writeText captured before the guard wraps it. */
 let nativeWriteText: ((text: string) => Promise<void>) | null = null;
 
-export function isCopyAllowed(): boolean {
-  return allowCopy;
-}
-
 export function setCopyAllowed(next: boolean) {
   allowCopy = next;
   if (typeof document !== "undefined") {

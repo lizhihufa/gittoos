@@ -5097,6 +5097,12 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
   word-break: break-all;
 }
 
+.overview-stat-action {
+  margin-top: 0.35rem;
+  justify-self: start;
+  width: fit-content;
+}
+
 .overview-charts {
   display: grid;
   grid-template-columns: 1fr;
@@ -5389,15 +5395,53 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
   color: #fff;
 }
 
-.overview-heat {
+/* Fill stretched chart cards; auto-hide thin scrollbar until hover/scroll. */
+.overview-heat,
+.overview-branch-topo {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 2px 0 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: 220px;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.overview-heat:hover,
+.overview-heat:focus-within,
+.overview-branch-topo:hover,
+.overview-branch-topo:focus-within {
+  scrollbar-color: color-mix(in srgb, var(--muted) 42%, transparent) transparent;
+}
+
+.overview-heat::-webkit-scrollbar,
+.overview-branch-topo::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.overview-heat::-webkit-scrollbar-track,
+.overview-branch-topo::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.overview-heat::-webkit-scrollbar-thumb,
+.overview-branch-topo::-webkit-scrollbar-thumb {
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+}
+
+.overview-heat:hover::-webkit-scrollbar-thumb,
+.overview-heat:focus-within::-webkit-scrollbar-thumb,
+.overview-branch-topo:hover::-webkit-scrollbar-thumb,
+.overview-branch-topo:focus-within::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 42%, transparent);
 }
 
 .overview-heat li {
@@ -5428,14 +5472,7 @@ html[data-scheme="dark"] .auth-ssh-feedback.is-ok {
 }
 
 .overview-branch-topo {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-  max-height: 240px;
-  overflow: auto;
 }
 
 .overview-branch-topo li {
@@ -7349,6 +7386,143 @@ button.release-row-pick:hover strong {
   justify-content: center;
   gap: 0.3rem;
   padding: 0.5rem 0.6rem 0.5rem 0;
+}
+
+.history-reflog-hint {
+  margin: 0;
+  padding: 0.45rem 0.75rem 0.15rem;
+  line-height: 1.4;
+}
+
+.history-reflog-list {
+  overflow: auto;
+}
+
+.reflog-row .reflog-main {
+  display: grid !important;
+  grid-template-columns: 10px 1fr !important;
+  gap: 0.55rem !important;
+  align-items: stretch !important;
+  padding: 0.55rem 0.75rem 0.55rem 0.55rem !important;
+  width: 100%;
+  text-align: left;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  cursor: var(--theme-cursor-pointer);
+}
+
+.reflog-rail {
+  width: 3px;
+  margin: 0.15rem 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  justify-self: center;
+}
+
+.reflog-rail.kind-commit {
+  background: var(--accent);
+}
+.reflog-rail.kind-checkout {
+  background: var(--hunk, #2f6f8f);
+}
+.reflog-rail.kind-reset {
+  background: var(--danger);
+}
+.reflog-rail.kind-pull,
+.reflog-rail.kind-push {
+  background: color-mix(in srgb, var(--accent) 55%, var(--hunk, #2f6f8f));
+}
+.reflog-rail.kind-merge,
+.reflog-rail.kind-rebase {
+  background: #8a5a00;
+}
+.reflog-rail.kind-cherry,
+.reflog-rail.kind-revert {
+  background: #5b4b8a;
+}
+
+.reflog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.reflog-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.45rem;
+  min-width: 0;
+}
+
+.reflog-selector {
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--control-bg) 80%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 4px;
+  padding: 0.05rem 0.35rem;
+}
+
+.reflog-kind {
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  border-radius: 4px;
+  padding: 0.05rem 0.38rem;
+  color: var(--text);
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+}
+
+.reflog-kind.kind-commit {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.reflog-kind.kind-checkout {
+  color: var(--hunk, #2f6f8f);
+  background: color-mix(in srgb, var(--hunk, #2f6f8f) 14%, transparent);
+}
+.reflog-kind.kind-reset {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.reflog-kind.kind-pull,
+.reflog-kind.kind-push {
+  color: color-mix(in srgb, var(--accent) 70%, var(--hunk, #2f6f8f));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.reflog-kind.kind-merge,
+.reflog-kind.kind-rebase {
+  color: #8a5a00;
+  background: color-mix(in srgb, #8a5a00 12%, transparent);
+}
+.reflog-kind.kind-cherry,
+.reflog-kind.kind-revert {
+  color: #5b4b8a;
+  background: color-mix(in srgb, #5b4b8a 12%, transparent);
+}
+
+.reflog-date {
+  margin-left: auto;
+}
+
+.reflog-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reflog-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .commit-row {

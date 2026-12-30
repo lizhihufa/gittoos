@@ -7,27 +7,6 @@ type IconProps = {
   className?: string;
 };
 
-/** Official 青枝 product mark (desktop / window / splash). */
-export function QingzhiBrandMark({
-  size = 72,
-  className,
-}: {
-  size?: number;
-  className?: string;
-}) {
-  return (
-    <img
-      src="/brand/qingzhi-icon.png"
-      alt=""
-      width={size}
-      height={size}
-      draggable={false}
-      className={className ?? "qingzhi-brand-mark"}
-      aria-hidden
-    />
-  );
-}
-
 function ThemeArtIcon({
   src,
   size,

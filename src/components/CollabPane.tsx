@@ -67,6 +67,8 @@ type Props = {
   remoteName: string;
   giteeRemoteName: string;
   initialTab?: CollabTab;
+  /** Increment to open create-PR form with current branch prefilled. */
+  createPrNonce?: number;
   busy: boolean;
   onBusy: (busy: boolean) => void;
   onNotice: (text: string | null) => void;
@@ -754,10 +756,22 @@ export function CollabPane(props: Props) {
     });
   }
 
-  function openCreatePr() {
+  function openCreatePr(opts?: { fromCurrent?: boolean }) {
     setShowUpstream(false);
+    setTab("prs");
+    const head = (opts?.fromCurrent ? props.currentBranch : prHead) || props.currentBranch || "";
+    if (head) setPrHead(head);
+    if (!prTitle.trim() && head) {
+      setPrTitle(head.replace(/^.*\//, "").replace(/[-_]/g, " "));
+    }
     setShowCreatePr(true);
   }
+
+  useEffect(() => {
+    if (!props.createPrNonce) return;
+    openCreatePr({ fromCurrent: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.createPrNonce]);
 
   function openUpstreamPr() {
     setShowCreatePr(false);
@@ -2233,7 +2247,15 @@ export function CollabPane(props: Props) {
                     type="button"
                     className="pane-btn pane-btn--primary pane-btn--sm"
                     disabled={props.busy}
-                    onClick={openCreatePr}
+                    onClick={() => openCreatePr({ fromCurrent: true })}
+                    title={
+                      props.currentBranch
+                        ? i18n(loc, "collab.createPrFromBranch").replace(
+                            "{branch}",
+                            props.currentBranch,
+                          )
+                        : undefined
+                    }
                   >
                     {i18n(loc, "collab.createPr")}
                   </button>
@@ -2255,7 +2277,7 @@ export function CollabPane(props: Props) {
                       type="button"
                       className="pane-btn pane-btn--primary pane-btn--sm"
                       disabled={props.busy}
-                      onClick={openCreatePr}
+                      onClick={() => openCreatePr({ fromCurrent: true })}
                     >
                       {i18n(loc, "collab.createPr")}
                     </button>

@@ -336,6 +336,9 @@ export default function App() {
   const [reflogEntries, setReflogEntries] = useState<
     import("./types").ReflogInfo[]
   >([]);
+  const [selectedReflogIndex, setSelectedReflogIndex] = useState<number | null>(
+    null,
+  );
   const [conflictContent, setConflictContent] = useState<string | null>(null);
   const [conflictLoading, setConflictLoading] = useState(false);
   const [rebaseInteractive, setRebaseInteractive] = useState<{
@@ -890,6 +893,7 @@ export default function App() {
   const [collabInitialTab, setCollabInitialTab] = useState<
     "members" | "prs" | "issues" | "board"
   >("members");
+  const [collabCreatePrNonce, setCollabCreatePrNonce] = useState(0);
   const [mirrorInstalls, setMirrorInstalls] = useState<MirrorInstallRecord[]>(
     () => loadMirrorInstalls(),
   );
@@ -2169,6 +2173,7 @@ export default function App() {
         void runAction(
           () => api.pull(repoPath, false, pullMode === "rebase"),
           pullMode === "rebase" ? "正在变基拉取…" : "正在拉取…",
+          { retry: { type: "pull", rebase: pullMode === "rebase" } },
         );
       } else if ((e.key === "p" || e.key === "P") && e.shiftKey) {
         e.preventDefault();
@@ -2182,6 +2187,7 @@ export default function App() {
             activePushRemote && activePushRemote !== defaultRemoteName
               ? `正在推送到 ${activePushRemote}…`
               : "正在推送…",
+            { retry: { type: "push", remote: activePushRemote } },
           );
         }
       }
@@ -3341,6 +3347,7 @@ export default function App() {
                   void runAction(
                     () => api.pull(repoPath, false, pullMode === "rebase"),
                     pullMode === "rebase" ? "正在变基拉取…" : "正在拉取…",
+                    { retry: { type: "pull", rebase: pullMode === "rebase" } },
                   );
                 }}
               >
@@ -3387,6 +3394,7 @@ export default function App() {
                       void runAction(
                         () => api.pull(repoPath, false, false),
                         "正在拉取…",
+                        { retry: { type: "pull", rebase: false } },
                       );
                     }}
                   >
@@ -3404,6 +3412,7 @@ export default function App() {
                       void runAction(
                         () => api.pull(repoPath, false, true),
                         "正在变基拉取…",
+                        { retry: { type: "pull", rebase: true } },
                       );
                     }}
                   >
@@ -3422,6 +3431,12 @@ export default function App() {
                         defaultRemoteName
                           ? `正在获取 ${defaultRemoteName}…`
                           : "正在获取…",
+                        {
+                          retry: {
+                            type: "fetch",
+                            remote: defaultRemoteName || null,
+                          },
+                        },
                       );
                     }}
                   >
@@ -3438,6 +3453,7 @@ export default function App() {
                         void runAction(
                           () => api.fetch(repoPath, "all"),
                           "正在获取全部远程…",
+                          { retry: { type: "fetch", all: true } },
                         );
                       }}
                     >
@@ -3456,6 +3472,7 @@ export default function App() {
                         void runAction(
                           () => api.fetch(repoPath, r.name),
                           `正在获取 ${r.name}…`,
+                          { retry: { type: "fetch", remote: r.name } },
                         );
                       }}
                     >
@@ -3506,6 +3523,7 @@ export default function App() {
                       activePushRemote !== defaultRemoteName
                       ? `正在推送到 ${activePushRemote}…`
                       : "正在推送…",
+                    { retry: { type: "push", remote: activePushRemote } },
                   );
                 }}
               >
@@ -4781,22 +4799,25 @@ export default function App() {
           }}
           showReflog={showReflog}
           reflogEntries={reflogEntries}
+          selectedReflogIndex={selectedReflogIndex}
           onToggleReflog={() => {
             if (showReflog) {
               setShowReflog(false);
+              setSelectedReflogIndex(null);
               return;
             }
             void runAction(async () => {
               const entries = await api.getReflog(repoPath);
               setReflogEntries(entries);
               setShowReflog(true);
+              setSelectedReflogIndex(null);
               setPane("history");
               return "已加载操作记录";
             }, "正在加载操作记录…");
           }}
           onSelectReflog={(entry) => {
+            setSelectedReflogIndex(entry.index);
             setSelectedHash(entry.hash);
-            setShowReflog(false);
           }}
           showCommitGraph={prefs.showCommitGraph}
           diffViewMode={prefs.diffViewMode}
@@ -4810,7 +4831,10 @@ export default function App() {
           selectedHash={selectedHash}
           commitPatch={commitPatch}
           patchLoading={patchLoading}
-          onSelectCommit={setSelectedHash}
+          onSelectCommit={(hash) => {
+            setSelectedReflogIndex(null);
+            setSelectedHash(hash);
+          }}
           onCherryPick={(hash) => {
             withConfirm(`把提交 ${hash.slice(0, 7)} 拣选到当前分支？`, () => {
               void runAction(() => api.cherryPick(repoPath, hash), "正在拣选…");
@@ -4846,9 +4870,19 @@ export default function App() {
               setStashMessage("");
             })
           }
-          onPopStash={(index) => runAction(() => api.popStash(repoPath, index))}
+          onPopStash={(index) =>
+            void runAction(async () => {
+              const out = await api.popStash(repoPath, index);
+              setStashPreview(null);
+              return out;
+            }, "正在弹出储藏…")
+          }
           onApplyStash={(index) =>
-            runAction(() => api.applyStash(repoPath, index), "正在应用储藏…")
+            void runAction(async () => {
+              const out = await api.applyStash(repoPath, index);
+              setStashPreview(null);
+              return out;
+            }, "正在应用储藏…")
           }
           onShowStash={(index) => {
             void runAction(async () => {
@@ -4860,7 +4894,11 @@ export default function App() {
           }}
           onDropStash={(index) => {
             withConfirm(`丢弃 stash@{${index}}？`, () => {
-              void runAction(() => api.dropStash(repoPath, index));
+              void runAction(async () => {
+                const out = await api.dropStash(repoPath, index);
+                setStashPreview(null);
+                return out;
+              }, "正在丢弃储藏…");
             });
           }}
           stashPreview={stashPreview}
@@ -5036,6 +5074,7 @@ export default function App() {
           pagesAllowed={prefs.permissions.pages}
           collabAllowed={prefs.permissions.collab}
           collabInitialTab={collabInitialTab}
+          collabCreatePrNonce={collabCreatePrNonce}
           currentBranch={status?.branch ?? ""}
           localBranchNames={branches.map((b) => b.name)}
           remoteBranches={remoteBranches}
@@ -5045,11 +5084,50 @@ export default function App() {
             remotes.find((r) => /gitee\.com/i.test(r.url))?.name ||
             "gitee"
           }
-          onOpenCollab={(tab) => {
+          onOpLogRetry={async (retry) => {
+            if (!repoPath) return;
+            if (retry.type === "pull") {
+              await runAction(
+                () => api.pull(repoPath, false, Boolean(retry.rebase)),
+                retry.rebase ? "正在变基拉取…" : "正在拉取…",
+                { retry },
+              );
+              return;
+            }
+            if (retry.type === "fetch") {
+              const remote = retry.all
+                ? "all"
+                : retry.remote || defaultRemoteName;
+              await runAction(
+                () => api.fetch(repoPath, remote),
+                retry.all
+                  ? "正在获取全部远程…"
+                  : remote
+                    ? `正在获取 ${remote}…`
+                    : "正在获取…",
+                { retry },
+              );
+              return;
+            }
+            if (retry.type === "push") {
+              if (!ensureFeature("push")) return;
+              const remote = retry.remote ?? activePushRemote;
+              if (!ensureLoggedInForPush(remote)) return;
+              await runAction(
+                () => api.push(repoPath, Boolean(retry.force), null, remote),
+                remote && remote !== defaultRemoteName
+                  ? `正在推送到 ${remote}…`
+                  : "正在推送…",
+                { retry },
+              );
+            }
+          }}
+          onOpenCollab={(tab, opts) => {
             if (!ensureFeature("collab")) return;
             setCollabInitialTab(tab);
             if (overviewPlatform === "gitee") setReleasePlatform("gitee");
             else if (overviewPlatform === "github") setReleasePlatform("github");
+            if (opts?.createPr) setCollabCreatePrNonce((n) => n + 1);
             setPane("collab");
           }}
           onCollabRepoChanged={() => {

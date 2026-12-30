@@ -6,7 +6,7 @@ import {
   type SetStateAction,
 } from "react";
 import { api } from "../api";
-import { appendOpLog } from "../opLogStore";
+import { appendOpLog, type OpLogRetry } from "../opLogStore";
 import { saveRepoCache } from "../repoCache";
 import {
   failureLine,
@@ -116,7 +116,9 @@ export function useRepoActions(opts: {
     async (
       action: () => Promise<unknown>,
       label?: string,
+      opts?: { retry?: OpLogRetry | null },
     ): Promise<boolean> => {
+      const retry = opts?.retry ?? undefined;
       if (!repoPath) return false;
       if (busyRef.current) {
         // Soft lock: keep UI clickable; only serialize git mutations.
@@ -205,6 +207,7 @@ export function useRepoActions(opts: {
             ok: true,
             detail: text,
             repoPath: path,
+            retry,
           });
         }
         setSyncProgress((prev) =>
@@ -252,6 +255,7 @@ export function useRepoActions(opts: {
             ok: false,
             detail: failureLine(e),
             repoPath: path,
+            retry,
           });
           busyRef.current = false;
           syncProgressActive.current = false;
@@ -270,6 +274,7 @@ export function useRepoActions(opts: {
             ok: false,
             detail: errText,
             repoPath: path,
+            retry,
           });
           try {
             const core = await api.getRepoCore(path);

@@ -26,6 +26,7 @@ import { ConflictEditor } from "./ConflictEditor";
 import { DiffLines } from "./DiffLines";
 import { DiffView, type DiffViewMode } from "./DiffView";
 import { t as i18n } from "../i18n";
+import { classifyReflogAction } from "../reflogAction";
 import {
   ReleaseManager,
   type ReleasePlatform,
@@ -156,6 +157,7 @@ interface Props {
   compareResult: string | null;
   showReflog?: boolean;
   reflogEntries?: ReflogInfo[];
+  selectedReflogIndex?: number | null;
   onToggleReflog?: () => void;
   onSelectReflog?: (entry: ReflogInfo) => void;
   blameText?: string | null;
@@ -199,6 +201,8 @@ interface Props {
   /** When false, Collab pane actions are blocked (Settings → 权限). */
   collabAllowed?: boolean;
   collabInitialTab?: CollabTab;
+  /** Bump to open the create-PR form prefilled for the current branch. */
+  collabCreatePrNonce?: number;
   currentBranch?: string;
   localBranchNames?: string[];
   remoteBranches?: import("../types").RemoteBranchInfo[];
@@ -206,7 +210,14 @@ interface Props {
   giteeRemoteName?: string;
   onFeatureDenied?: (feature: "release" | "wiki" | "pages" | "collab") => void;
   onCollabRepoChanged?: () => void;
-  onOpenCollab?: (tab: CollabTab) => void;
+  onOpenCollab?: (
+    tab: CollabTab,
+    opts?: { createPr?: boolean },
+  ) => void;
+  onOpLogRetry?: (
+    retry: import("../opLogStore").OpLogRetry,
+    entry: import("../opLogStore").OpLogEntry,
+  ) => void | Promise<void>;
   onConfigureReleaseRepo?: () => void;
   updateProgress: { percent: number; label: string } | null;
   /** Publish / save-notes progress — separate from app update banner. */
@@ -501,6 +512,7 @@ function TagsPaneView({
 
 export function ExtraPane(props: Props) {
   const [commitSearch, setCommitSearch] = useState("");
+  const [reflogSearch, setReflogSearch] = useState("");
   const [hoverLane, setHoverLane] = useState<number | null>(null);
   const [commitMenu, setCommitMenu] = useState<CommitMenuState | null>(null);
   const [historyListWidth, setHistoryListWidth] = useState(readHistoryListWidth);
@@ -570,10 +582,52 @@ export function ExtraPane(props: Props) {
     document.body.classList.remove("is-col-resizing");
   }
 
+  const filteredReflog = useMemo(() => {
+    const entries = props.reflogEntries ?? [];
+    const q = reflogSearch.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter((e) => {
+      const hay = [
+        e.selector,
+        e.action,
+        e.subject,
+        e.shortHash,
+        e.hash,
+        e.date,
+      ]
+        .join("\n")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [props.reflogEntries, reflogSearch]);
+
   const filteredCommits = useMemo(() => {
-    const q = commitSearch.trim().toLowerCase();
-    if (!q) return props.commits;
+    const raw = commitSearch.trim();
+    if (!raw) return props.commits;
+    const tokens = raw.split(/\s+/).filter(Boolean);
+    const authors: string[] = [];
+    const refs: string[] = [];
+    const rest: string[] = [];
+    for (const tok of tokens) {
+      const mAuthor = /^author:(.+)$/i.exec(tok);
+      const mRef = /^(?:ref|branch):(.+)$/i.exec(tok);
+      if (mAuthor?.[1]) authors.push(mAuthor[1].toLowerCase());
+      else if (mRef?.[1]) refs.push(mRef[1].toLowerCase());
+      else rest.push(tok.toLowerCase());
+    }
+    const q = rest.join(" ");
     return props.commits.filter((c) => {
+      if (
+        authors.length > 0 &&
+        !authors.some((a) => (c.author || "").toLowerCase().includes(a))
+      ) {
+        return false;
+      }
+      if (refs.length > 0) {
+        const refHay = String(c.refs ?? "").toLowerCase();
+        if (!refs.some((r) => refHay.includes(r))) return false;
+      }
+      if (!q) return true;
       const hay = [
         c.subject,
         c.hash,
@@ -736,7 +790,13 @@ export function ExtraPane(props: Props) {
                   {props.showReflog
                     ? i18n(loc, "history.count").replace(
                         "{n}",
-                        String(props.reflogEntries?.length ?? 0),
+                        `${filteredReflog.length}${
+                          reflogSearch.trim() &&
+                          filteredReflog.length !==
+                            (props.reflogEntries?.length ?? 0)
+                            ? ` / ${props.reflogEntries?.length ?? 0}`
+                            : ""
+                        }`,
                       )
                     : i18n(loc, "history.count").replace(
                         "{n}",
@@ -761,61 +821,126 @@ export function ExtraPane(props: Props) {
               </span>
             </div>
             {props.showReflog ? (
-              <ul className="record-list history-commit-list">
-                {(props.reflogEntries?.length ?? 0) === 0 && (
-                  <li className="history-empty muted">{i18n(loc, "history.emptyReflog")}</li>
-                )}
-                {(props.reflogEntries ?? []).map((entry) => (
-                  <li key={`${entry.index}-${entry.hash}`} className="commit-row">
-                    <button
-                      type="button"
-                      className="commit-main"
-                      onClick={() => props.onSelectReflog?.(entry)}
-                    >
-                      <span className="commit-body">
-                        <span className="commit-top">
-                          <span className="hash commit-hash">{entry.shortHash}</span>
-                          <span className="muted small">{entry.selector}</span>
-                        </span>
-                        <span className="subject commit-subject">{entry.subject}</span>
-                        <span className="commit-meta muted small">{entry.date}</span>
-                      </span>
-                    </button>
-                    <span className="row-actions history-actions">
-                      <button
-                        type="button"
-                        className="pane-btn pane-btn--soft pane-btn--sm"
-                        disabled={props.busy}
-                        onClick={() => props.onCheckoutCommit({
-                          hash: entry.hash,
-                          shortHash: entry.shortHash,
-                          author: "",
-                          date: entry.date,
-                          subject: entry.subject,
-                        })}
+              <>
+                <p className="muted small history-reflog-hint">
+                  {i18n(loc, "history.reflogHint")}
+                </p>
+                <div className="history-search-row">
+                  <input
+                    value={reflogSearch}
+                    onChange={(e) => setReflogSearch(e.target.value)}
+                    placeholder={i18n(loc, "history.reflogSearchPh")}
+                    disabled={props.busy}
+                  />
+                </div>
+                <ul className="record-list history-commit-list history-reflog-list">
+                  {(props.reflogEntries?.length ?? 0) === 0 && (
+                    <li className="history-empty muted">
+                      {i18n(loc, "history.emptyReflog")}
+                    </li>
+                  )}
+                  {(props.reflogEntries?.length ?? 0) > 0 &&
+                    filteredReflog.length === 0 && (
+                      <li className="history-empty muted">
+                        {i18n(loc, "history.noMatch")}
+                      </li>
+                    )}
+                  {filteredReflog.map((entry) => {
+                    const classified = classifyReflogAction(
+                      entry.action || entry.subject,
+                    );
+                    const selected =
+                      props.selectedReflogIndex === entry.index ||
+                      (props.selectedReflogIndex == null &&
+                        props.selectedHash === entry.hash);
+                    const title =
+                      classified.detail ||
+                      entry.action ||
+                      entry.subject ||
+                      i18n(loc, "history.noSubject");
+                    const sub =
+                      entry.subject &&
+                      entry.subject !== classified.detail &&
+                      !title.includes(entry.subject)
+                        ? entry.subject
+                        : "";
+                    return (
+                      <li
+                        key={`${entry.index}-${entry.hash}`}
+                        className={`commit-row reflog-row${
+                          selected ? " is-selected" : ""
+                        }`}
                       >
-                        {i18n(loc, "history.checkoutShort")}
-                      </button>
-                      <button
-                        type="button"
-                        className="pane-btn pane-btn--danger pane-btn--sm"
-                        disabled={props.busy}
-                        onClick={() =>
-                          props.onResetCommit({
-                            hash: entry.hash,
-                            shortHash: entry.shortHash,
-                            author: "",
-                            date: entry.date,
-                            subject: entry.subject,
-                          })
-                        }
-                      >
-                        {i18n(loc, "history.resetShort")}
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                        <button
+                          type="button"
+                          className={`commit-main reflog-main${
+                            selected ? " active" : ""
+                          }`}
+                          title={i18n(loc, "history.reflogRowTitle")}
+                          onClick={() => props.onSelectReflog?.(entry)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const pad = 8;
+                            const menuW = 168;
+                            const menuH = 160;
+                            const x = Math.min(
+                              e.clientX,
+                              window.innerWidth - menuW - pad,
+                            );
+                            const y = Math.min(
+                              e.clientY,
+                              window.innerHeight - menuH - pad,
+                            );
+                            setCommitMenu({
+                              commit: {
+                                hash: entry.hash,
+                                shortHash: entry.shortHash,
+                                author: "",
+                                date: entry.date,
+                                subject: entry.subject || entry.action || "",
+                              },
+                              x: Math.max(pad, x),
+                              y: Math.max(pad, y),
+                            });
+                          }}
+                        >
+                          <span
+                            className={`reflog-rail kind-${classified.kind}`}
+                            aria-hidden
+                          />
+                          <span className="reflog-body">
+                            <span className="reflog-top">
+                              <span className="reflog-selector">
+                                {entry.selector || `HEAD@{${entry.index}}`}
+                              </span>
+                              <span
+                                className={`reflog-kind kind-${classified.kind}`}
+                              >
+                                {i18n(loc, classified.labelKey)}
+                              </span>
+                              <span className="hash commit-hash">
+                                {entry.shortHash}
+                              </span>
+                              {entry.date ? (
+                                <span className="reflog-date muted small">
+                                  {entry.date}
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="reflog-title">{title}</span>
+                            {sub ? (
+                              <span className="reflog-sub muted small">
+                                {sub}
+                              </span>
+                            ) : null}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             ) : (
               <>
             {props.historyScope ? (
@@ -1314,6 +1439,8 @@ export function ExtraPane(props: Props) {
         <OpLogPane
           locale={loc}
           repoPath={props.overviewRepoPath ?? null}
+          busy={props.busy}
+          onRetry={props.onOpLogRetry}
         />
       )}
       {props.pane === "collab" && (
@@ -1335,6 +1462,7 @@ export function ExtraPane(props: Props) {
           remoteName={props.pushRemoteName || "origin"}
           giteeRemoteName={props.giteeRemoteName || "gitee"}
           initialTab={props.collabInitialTab}
+          createPrNonce={props.collabCreatePrNonce}
           busy={props.busy || props.updateBusy}
           onBusy={props.onUpdateBusy}
           onNotice={props.onNotice}

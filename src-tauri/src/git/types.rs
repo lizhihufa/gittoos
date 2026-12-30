@@ -128,8 +128,12 @@ pub struct ReflogInfo {
     pub index: u32,
     pub hash: String,
     pub short_hash: String,
+    /// e.g. HEAD@{0}
     pub selector: String,
+    /// Reflog action message (`%gs`), e.g. "commit: …" / "checkout: moving from …"
+    pub action: String,
     pub date: String,
+    /// Underlying commit subject (`%s`)
     pub subject: String,
 }
 

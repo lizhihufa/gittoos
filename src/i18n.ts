@@ -9,16 +9,6 @@ export const LOCALE_CATALOG: LocaleOption[] = [
   { code: "en", label: "English" },
 ];
 
-/** @deprecated use LOCALE_CATALOG */
-export const BUILTIN_LOCALES = LOCALE_CATALOG.map((l) => ({
-  ...l,
-  builtin: true as const,
-}));
-
-export function localeLabel(code: string): string {
-  return LOCALE_CATALOG.find((l) => l.code === code)?.label ?? code;
-}
-
 export function normalizeLocale(code: string): string {
   const c = (code || "").trim();
   if (c.toLowerCase() === "en" || c.toLowerCase().startsWith("en-")) return "en";
@@ -127,11 +117,15 @@ const ZH: Dict = {
   "oplog.empty": "还没有操作记录。完成提交或同步后会出现在这里。",
   "oplog.clear": "清空",
   "oplog.onlyCurrent": "仅当前仓库",
+  "oplog.retry": "重试",
   "overview.branch": "当前分支",
   "overview.detached": "游离 HEAD",
   "overview.branchesCount": "{n} 个本地分支",
   "overview.sync": "与远程",
   "overview.syncHint": "领先 / 落后提交数",
+  "overview.openPr": "从当前分支开 PR",
+  "overview.gitSize": "仓库对象",
+  "overview.gitSizeHint": ".git 约计 · 近期 {n} 条提交",
   "overview.operation": "进行中",
   "overview.changes": "改动",
   "overview.changesHint": "已暂存 / 未暂存（含未跟踪）",
@@ -155,6 +149,7 @@ const ZH: Dict = {
   "overview.defaultBranch": "默认分支",
   "overview.pushedAt": "最近推送",
   "overview.calendar": "贡献日历",
+  "overview.cacheStale": "刷新失败，仍显示缓存：{error}",
   "overview.heat": "变更目录热力",
   "overview.heatEmpty": "工作区暂无改动",
   "overview.branches": "分支拓扑",
@@ -325,6 +320,7 @@ const ZH: Dict = {
   "collab.board.dropHere": "放到这里",
   "collab.prsEmpty": "没有符合条件的 PR。",
   "collab.createPr": "创建 PR",
+  "collab.createPrFromBranch": "从当前分支 {branch} 创建",
   "collab.prTitle": "标题",
   "collab.prBody": "说明（可选）",
   "collab.prHead": "源分支",
@@ -558,6 +554,8 @@ const ZH: Dict = {
   "wiki.discardBody": "当前正文有未保存修改，切换将丢弃。继续？",
   "wiki.discardTitle": "切换页面",
   "wiki.discardConfirm": "丢弃并切换",
+  "wiki.discardPlatform": "切换平台将丢弃未保存的 Wiki 修改。继续？",
+  "wiki.discardPlatformTitle": "切换平台",
   "mirror.syncingActions": "正在同步推送并触发 Actions…",
   "mirror.syncingGhGe": "正在镜像同步：GitHub → Gitee…",
   "mirror.syncingGeGh": "正在镜像同步：Gitee → GitHub…",
@@ -595,7 +593,22 @@ const ZH: Dict = {
   "history.reflog": "操作记录",
   "history.commits": "提交历史",
   "history.count": "{n} 条",
-  "history.searchPh": "搜索提交（说明 / 哈希 / 作者）",
+  "history.searchPh": "搜索 · author:名 · branch:分支 · 说明/哈希",
+  "history.reflogHint": "按时间列出检出、提交、重置、拉取等本地操作；点选查看对应提交改动，右键可检出/重置。",
+  "history.reflogSearchPh": "搜索操作 / 哈希 / 说明",
+  "history.reflogRowTitle": "左键查看改动；右键检出 / 重置等",
+  "history.reflogKind.commit": "提交",
+  "history.reflogKind.checkout": "检出",
+  "history.reflogKind.reset": "重置",
+  "history.reflogKind.pull": "拉取",
+  "history.reflogKind.push": "推送",
+  "history.reflogKind.merge": "合并",
+  "history.reflogKind.rebase": "变基",
+  "history.reflogKind.cherry": "拣选",
+  "history.reflogKind.revert": "还原",
+  "history.reflogKind.clone": "克隆",
+  "history.reflogKind.branch": "分支",
+  "history.reflogKind.other": "操作",
   "history.emptyReflog": "暂无操作记录。",
   "history.emptyCommits": "还没有提交。先在左侧暂存文件，填写说明后点「提交」。",
   "history.noMatch": "没有匹配的提交。",
@@ -996,11 +1009,15 @@ const EN: Dict = {
   "oplog.empty": "No operations yet. Commits and syncs will show up here.",
   "oplog.clear": "Clear",
   "oplog.onlyCurrent": "Current repo only",
+  "oplog.retry": "Retry",
   "overview.branch": "Branch",
   "overview.detached": "Detached HEAD",
   "overview.branchesCount": "{n} local branches",
   "overview.sync": "Sync",
   "overview.syncHint": "Ahead / behind",
+  "overview.openPr": "Open PR from branch",
+  "overview.gitSize": "Git objects",
+  "overview.gitSizeHint": ".git approx · {n} recent commits",
   "overview.operation": "In progress",
   "overview.changes": "Changes",
   "overview.changesHint": "Staged / unstaged (incl. untracked)",
@@ -1024,6 +1041,7 @@ const EN: Dict = {
   "overview.defaultBranch": "Default branch",
   "overview.pushedAt": "Last push",
   "overview.calendar": "Contribution calendar",
+  "overview.cacheStale": "Refresh failed; showing cache: {error}",
   "overview.heat": "Change heat tree",
   "overview.heatEmpty": "No local changes",
   "overview.branches": "Branch topology",
@@ -1194,6 +1212,7 @@ const EN: Dict = {
   "collab.board.dropHere": "Drop here",
   "collab.prsEmpty": "No matching pull requests.",
   "collab.createPr": "Create PR",
+  "collab.createPrFromBranch": "Create from current branch {branch}",
   "collab.prTitle": "Title",
   "collab.prBody": "Description (optional)",
   "collab.prHead": "Head branch",
@@ -1429,6 +1448,8 @@ const EN: Dict = {
   "wiki.discardBody": "Unsaved changes will be discarded when switching. Continue?",
   "wiki.discardTitle": "Switch page",
   "wiki.discardConfirm": "Discard and switch",
+  "wiki.discardPlatform": "Unsaved Wiki edits will be discarded when switching platforms. Continue?",
+  "wiki.discardPlatformTitle": "Switch platform",
   "mirror.syncingActions": "Syncing push and triggering Actions…",
   "mirror.syncingGhGe": "Mirror sync: GitHub → Gitee…",
   "mirror.syncingGeGh": "Mirror sync: Gitee → GitHub…",
@@ -1466,7 +1487,22 @@ const EN: Dict = {
   "history.reflog": "Reflog",
   "history.commits": "Commits",
   "history.count": "{n}",
-  "history.searchPh": "Search commits (message / hash / author)",
+  "history.searchPh": "Search · author:name · branch:ref · message/hash",
+  "history.reflogHint": "Local checkout / commit / reset / pull actions by time. Click to view the commit; right-click to checkout or reset.",
+  "history.reflogSearchPh": "Search action / hash / message",
+  "history.reflogRowTitle": "Click to view changes; right-click for checkout / reset",
+  "history.reflogKind.commit": "Commit",
+  "history.reflogKind.checkout": "Checkout",
+  "history.reflogKind.reset": "Reset",
+  "history.reflogKind.pull": "Pull",
+  "history.reflogKind.push": "Push",
+  "history.reflogKind.merge": "Merge",
+  "history.reflogKind.rebase": "Rebase",
+  "history.reflogKind.cherry": "Cherry-pick",
+  "history.reflogKind.revert": "Revert",
+  "history.reflogKind.clone": "Clone",
+  "history.reflogKind.branch": "Branch",
+  "history.reflogKind.other": "Action",
   "history.emptyReflog": "No reflog entries.",
   "history.emptyCommits": "No commits yet. Stage files on the left, write a message, then Commit.",
   "history.noMatch": "No matching commits.",
@@ -1778,6 +1814,3 @@ export function t(locale: string, key: string): string {
   return primary[key] ?? TABLES.en?.[key] ?? ZH[key] ?? key;
 }
 
-export function applyDocumentLocale(locale: string) {
-  document.documentElement.lang = normalizeLocale(locale);
-}

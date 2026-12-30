@@ -1,5 +1,10 @@
 /** Persisted ring buffer of app operation log entries (commit / push / …). */
 
+export type OpLogRetry =
+  | { type: "push"; remote?: string | null; force?: boolean }
+  | { type: "pull"; rebase?: boolean }
+  | { type: "fetch"; remote?: string | null; all?: boolean };
+
 export type OpLogEntry = {
   id: string;
   at: number;
@@ -7,10 +12,35 @@ export type OpLogEntry = {
   ok: boolean;
   detail?: string;
   repoPath?: string;
+  /** Structured retry payload for failed network ops. */
+  retry?: OpLogRetry;
 };
 
 const STORAGE_KEY = "qingzhi.oplog.v1";
 const MAX_ENTRIES = 300;
+
+function parseRetry(raw: unknown): OpLogRetry | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  if (r.type === "push") {
+    return {
+      type: "push",
+      remote: typeof r.remote === "string" ? r.remote : null,
+      force: r.force === true,
+    };
+  }
+  if (r.type === "pull") {
+    return { type: "pull", rebase: r.rebase === true };
+  }
+  if (r.type === "fetch") {
+    return {
+      type: "fetch",
+      remote: typeof r.remote === "string" ? r.remote : null,
+      all: r.all === true,
+    };
+  }
+  return undefined;
+}
 
 function loadRaw(): OpLogEntry[] {
   try {
@@ -28,6 +58,10 @@ function loadRaw(): OpLogEntry[] {
           typeof e.label === "string" &&
           typeof e.ok === "boolean"
         );
+      })
+      .map((e) => {
+        const retry = parseRetry((e as OpLogEntry).retry);
+        return retry ? { ...e, retry } : { ...e, retry: undefined };
       })
       .slice(0, MAX_ENTRIES);
   } catch {
@@ -73,6 +107,7 @@ export function appendOpLog(entry: {
   ok: boolean;
   detail?: string;
   repoPath?: string | null;
+  retry?: OpLogRetry | null;
 }): OpLogEntry {
   const next: OpLogEntry = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -81,6 +116,7 @@ export function appendOpLog(entry: {
     ok: entry.ok,
     detail: entry.detail?.trim() || undefined,
     repoPath: entry.repoPath?.trim() || undefined,
+    retry: entry.retry ?? undefined,
   };
   const list = [next, ...getOpLog()].slice(0, MAX_ENTRIES);
   cache = list;

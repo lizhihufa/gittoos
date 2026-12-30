@@ -75,8 +75,12 @@ export interface ReflogInfo {
   index: number;
   hash: string;
   shortHash: string;
+  /** e.g. HEAD@{0} */
   selector: string;
+  /** Reflog action (`%gs`), e.g. commit: … / checkout: moving from … */
+  action?: string;
   date: string;
+  /** Underlying commit subject */
   subject: string;
 }
 
@@ -243,9 +247,6 @@ export interface GithubDevicePollResult {
   message: string;
   account?: ProviderStatus;
 }
-
-/** @deprecated use ProviderStatus */
-export type GithubStatus = ProviderStatus;
 
 export interface UpdateInfo {
   updateAvailable: boolean;

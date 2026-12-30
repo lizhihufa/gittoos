@@ -565,7 +565,23 @@ export function WikiManager(props: Props) {
           aria-label="Wiki 平台"
           value={props.platform}
           disabled={props.busy}
-          onChange={props.onPlatform}
+          onChange={(p) => {
+            void (async () => {
+              if (p === props.platform) return;
+              if (anyDirty) {
+                const ok = await confirmAction(
+                  i18n(loc, "wiki.discardPlatform"),
+                  {
+                    title: i18n(loc, "wiki.discardPlatformTitle"),
+                    confirmLabel: i18n(loc, "wiki.discardConfirm"),
+                    danger: true,
+                  },
+                );
+                if (!ok) return;
+              }
+              props.onPlatform(p);
+            })();
+          }}
           options={[
             { id: "github", label: "GitHub" },
             { id: "gitee", label: "Gitee" },

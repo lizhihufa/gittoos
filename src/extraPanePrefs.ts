@@ -166,38 +166,6 @@ export function resolveFallbackPane(
   return normalizeDefaultExtraPane(preferred, enabled, order);
 }
 
-export function moveExtraPane(
-  order: ExtraPaneId[],
-  id: ExtraPaneId,
-  dir: -1 | 1,
-): ExtraPaneId[] {
-  const idx = order.indexOf(id);
-  if (idx < 0) return order;
-  const j = idx + dir;
-  if (j < 0 || j >= order.length) return order;
-  const next = [...order];
-  const tmp = next[idx]!;
-  next[idx] = next[j]!;
-  next[j] = tmp;
-  return next;
-}
-
-/** Move `fromId` to the position currently occupied by `toId`. */
-export function reorderExtraPane(
-  order: ExtraPaneId[],
-  fromId: ExtraPaneId,
-  toId: ExtraPaneId,
-): ExtraPaneId[] {
-  if (fromId === toId) return order;
-  const from = order.indexOf(fromId);
-  const to = order.indexOf(toId);
-  if (from < 0 || to < 0) return order;
-  const next = [...order];
-  next.splice(from, 1);
-  next.splice(to, 0, fromId);
-  return next;
-}
-
 export function enabledPaneCount(enabled: ExtraPaneEnabled): number {
   return ALL_EXTRA_PANES.reduce((n, id) => n + (enabled[id] ? 1 : 0), 0);
 }

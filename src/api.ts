@@ -273,6 +273,8 @@ export const api = {
   getCommits: (path: string) => invoke<CommitInfo[]>("get_commits", { path }),
   /** All commit dates (YYYY-MM-DD, oldest first) for the contribution calendar. */
   getCommitDates: (path: string) => invoke<string[]>("get_commit_dates", { path }),
+  /** Approximate `.git` object store size in bytes. */
+  getRepoGitSize: (path: string) => invoke<number>("get_repo_git_size", { path }),
   getCommitPatch: (path: string, hash: string) =>
     invoke<string>("get_commit_patch", { path, hash }),
   getStashes: (path: string) => invoke<StashInfo[]>("get_stashes", { path }),

@@ -2198,6 +2198,8 @@ pub fn blame_file(git: &GitBinary, repo: &Path, file: &str) -> Result<String, Gi
 
 pub fn list_reflog(git: &GitBinary, repo: &Path, limit: u32) -> Result<Vec<ReflogInfo>, GitError> {
     let limit = limit.clamp(1, 200).to_string();
+    // Do not pass --date: it rewrites %gd to HEAD@{YYYY-MM-DD} and loses the index.
+    // %gs = reflog action; %s = commit subject; %ci = ISO committer date.
     let output = run_git(
         git,
         repo,
@@ -2205,8 +2207,7 @@ pub fn list_reflog(git: &GitBinary, repo: &Path, limit: u32) -> Result<Vec<Reflo
             "reflog",
             "-n",
             &limit,
-            "--date=short",
-            "--pretty=format:%H%x1f%h%x1f%gd%x1f%ad%x1f%s%x1e",
+            "--pretty=format:%H%x1f%h%x1f%gd%x1f%gs%x1f%ci%x1f%s%x1e",
         ],
     )?;
     let mut items = Vec::new();
@@ -2216,16 +2217,23 @@ pub fn list_reflog(git: &GitBinary, repo: &Path, limit: u32) -> Result<Vec<Reflo
             continue;
         }
         let parts: Vec<&str> = chunk.split('\u{1f}').collect();
-        if parts.len() < 5 {
+        if parts.len() < 6 {
             continue;
         }
+        let date_raw = parts[4].trim();
+        let date = if date_raw.len() >= 10 {
+            date_raw[..10].to_string()
+        } else {
+            date_raw.to_string()
+        };
         items.push(ReflogInfo {
             index: index as u32,
             hash: parts[0].to_string(),
             short_hash: parts[1].to_string(),
             selector: parts[2].to_string(),
-            date: parts[3].to_string(),
-            subject: parts[4].to_string(),
+            action: parts[3].to_string(),
+            date,
+            subject: parts[5].to_string(),
         });
     }
     Ok(items)
@@ -2255,13 +2263,30 @@ pub fn list_commits(git: &GitBinary, repo: &Path, limit: u32) -> Result<Vec<Comm
     }
 }
 
+/// Approximate `.git` object store size in bytes (loose + packs).
+pub fn repo_git_size_bytes(git: &GitBinary, repo: &Path) -> Result<u64, GitError> {
+    let output = run_git(git, repo, &["count-objects", "-v"])?;
+    let mut loose_kib: u64 = 0;
+    let mut pack_kib: u64 = 0;
+    for line in output.stdout.lines() {
+        if let Some(rest) = line.strip_prefix("size: ") {
+            loose_kib = rest.trim().parse().unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix("size-pack: ") {
+            pack_kib = rest.trim().parse().unwrap_or(0);
+        }
+    }
+    Ok((loose_kib + pack_kib).saturating_mul(1024))
+}
+
 /// Lightweight commit dates for the contribution calendar (oldest → newest).
+/// Uses `--all` so activity across branches is counted.
 pub fn list_commit_dates(git: &GitBinary, repo: &Path) -> Result<Vec<String>, GitError> {
     match run_git(
         git,
         repo,
         &[
             "log",
+            "--all",
             "--reverse",
             "--date=short",
             "--pretty=format:%ad",
@@ -2322,14 +2347,56 @@ pub fn stash_push(
 
 pub fn stash_pop(git: &GitBinary, repo: &Path, index: u32) -> Result<String, GitError> {
     let reference = stash_ref(index);
-    let output = run_git(git, repo, &["stash", "pop", &reference])?;
-    Ok(combine_output(&output))
+    match run_git(git, repo, &["stash", "pop", &reference]) {
+        Ok(output) => Ok(combine_output(&output)),
+        Err(GitError::CommandFailed {
+            code,
+            stderr,
+            stdout,
+        }) => Err(stash_apply_error("弹出", code, &stdout, &stderr)),
+        Err(err) => Err(err),
+    }
 }
 
 pub fn stash_apply(git: &GitBinary, repo: &Path, index: u32) -> Result<String, GitError> {
     let reference = stash_ref(index);
-    let output = run_git(git, repo, &["stash", "apply", &reference])?;
-    Ok(combine_output(&output))
+    match run_git(git, repo, &["stash", "apply", &reference]) {
+        Ok(output) => Ok(combine_output(&output)),
+        Err(GitError::CommandFailed {
+            code,
+            stderr,
+            stdout,
+        }) => Err(stash_apply_error("应用", code, &stdout, &stderr)),
+        Err(err) => Err(err),
+    }
+}
+
+fn stash_apply_error(action: &str, code: i32, stdout: &str, stderr: &str) -> GitError {
+    let combined = format!("{stdout}\n{stderr}");
+    let lower = combined.to_ascii_lowercase();
+    if lower.contains("conflict")
+        || combined.contains("CONFLICT")
+        || lower.contains("needs merge")
+        || lower.contains("could not restore")
+        || lower.contains("could not return")
+        || lower.contains("index is dirty")
+        || lower.contains("uncommitted changes")
+        || lower.contains("would be overwritten")
+    {
+        return GitError::CommandFailed {
+            code,
+            stderr: format!(
+                "{action}储藏时发生冲突或工作区不干净，改动可能已部分恢复。请在左侧解决冲突或清理冲突文件后再试；储藏条目通常仍会保留。\n{}",
+                combined.trim()
+            ),
+            stdout: String::new(),
+        };
+    }
+    GitError::CommandFailed {
+        code,
+        stderr: stderr.to_string(),
+        stdout: stdout.to_string(),
+    }
 }
 
 pub fn stash_show(git: &GitBinary, repo: &Path, index: u32) -> Result<String, GitError> {

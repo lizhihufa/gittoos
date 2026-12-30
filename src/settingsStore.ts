@@ -531,9 +531,30 @@ export function reconcileThemeWallpaper(
     }
   }
 
-  // Keep snapshot aligned with live Custom prefs (incl. explicit wallpaper clears).
+  // Keep snapshot aligned with Custom prefs. Also sync wallpaper fields when
+  // they change while a preset is active (clear must not resurrect old paths).
   if (prefs.themeStyle === "custom") {
     saveCustomThemeCache(captureCustomThemeCache(prefs));
+  } else if (
+    patch.wallpaperKind != null ||
+    patch.wallpaperPath != null ||
+    patch.terminalWallpaperKind != null ||
+    patch.terminalWallpaperPath != null ||
+    patch.wallpaperLoadScrim != null ||
+    patch.welcomePanelOpacity != null ||
+    patch.terminalWallpaperScrim != null
+  ) {
+    const base = loadCustomThemeCache() ?? captureCustomThemeCache(prefs);
+    saveCustomThemeCache({
+      ...base,
+      wallpaperPath: prefs.wallpaperPath,
+      wallpaperKind: prefs.wallpaperKind,
+      wallpaperLoadScrim: prefs.wallpaperLoadScrim,
+      welcomePanelOpacity: prefs.welcomePanelOpacity,
+      terminalWallpaperPath: prefs.terminalWallpaperPath,
+      terminalWallpaperKind: prefs.terminalWallpaperKind,
+      terminalWallpaperScrim: prefs.terminalWallpaperScrim,
+    });
   }
 
   return { prefs, switchedToCustom, restoredCustom };
